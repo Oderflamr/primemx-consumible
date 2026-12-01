@@ -8830,10 +8830,14 @@ auth.onAuthStateChanged(async function(user){
     // Ene-Jun sigue congelado siempre. La ventana se recorre sola cada mes, sin tocar código.
     // En 2027 el "mes actual" sale del calendario real (el periodo de tickets es de 2026): antes de enero 2027
     // todos los meses son futuros (sin captura de gasto); ya en 2027 aplica la misma ventana de 3 meses.
+    // En 2026 (dic. 2026, pedido de amartinez): el "mes actual" es el MÁS RECIENTE entre el periodo de tickets
+    // y el calendario real — antes solo usaba el periodo de tickets, que se queda un mes atrás hasta cargar el
+    // reporte de InvGate del mes siguiente, y bloqueaba capturar las facturas del mes en curso (ej. Diciembre).
     const hoyBI = new Date();
+    const mesCalendario2026 = hoyBI.getFullYear() < 2026 ? -1 : (hoyBI.getFullYear() === 2026 ? hoyBI.getMonth() : 11);
     const mesActualIdxBI = anio === 2027
       ? (hoyBI.getFullYear() < 2027 ? -1 : (hoyBI.getFullYear() === 2027 ? hoyBI.getMonth() : 11))
-      : idxMes(state.periodo_actual);
+      : Math.max(idxMes(state.periodo_actual), mesCalendario2026);
 
     c.innerHTML = `
       <div class="title">Budget IT</div>
