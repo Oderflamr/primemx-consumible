@@ -8802,6 +8802,21 @@ auth.onAuthStateChanged(async function(user){
     biBorrador = null;
   }
 
+  // Descarga a Excel de Budget IT (dic. 2026, pedido de amartinez): SOLO Proveedor, Categoría, Moneda y Presup./mes
+  // del año que se está viendo — sin meses, sin CAPEX y sin resumen. Lo ven los mismos usuarios que Budget IT.
+  // Presup./mes sale como número (en pesos, igual que en pantalla) para poder sumar/filtrar en Excel.
+  function exportarBudgetItExcel(anio, data){
+    const filas = (data.opex||[]).map(v=>[v.proveedor||'', v.categoria||'', monedaProveedor(v), Number(v.presupuesto_mes||0)]);
+    const ws = XLSX.utils.aoa_to_sheet([['Proveedor','Categoría','Moneda','Presup./mes']].concat(filas));
+    for(let r=1; r<=filas.length; r++){ const cel = ws[XLSX.utils.encode_cell({r, c:3})]; if(cel) cel.z = '"$"#,##0'; }
+    ws['!cols'] = [28,22,10,16].map(w=>({wch:w}));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `Budget IT ${anio}`);
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone:'America/Mexico_City' });
+    XLSX.writeFile(wb, `Budget_IT_${anio}_${hoy}.xlsx`);
+    toast(`${filas.length} proveedores exportados`);
+  }
+
   function renderBudgetIT(c){
     const anio = budgetAnioVista;
     const baseBI = datosBI();
@@ -8849,7 +8864,7 @@ auth.onAuthStateChanged(async function(user){
         </div>
         <div>${editing && puedeEditar
           ? `<button id="btnCancelBI">Cancelar</button><button class="primary" id="btnSaveBI">Guardar cambios</button>`
-          : (puedeEditar ? `<button id="btnEditBI">${anio===2027 ? 'Editar presupuesto 2027' : 'Editar Jul–Dic'}</button>` : '')}</div>
+          : `<button id="btnExcelBI" title="Descarga Proveedor, Categoría, Moneda y Presup./mes de ${anio}">⬇ Descargar Excel</button>${puedeEditar ? `<button id="btnEditBI">${anio===2027 ? 'Editar presupuesto 2027' : 'Editar Jul–Dic'}</button>` : ''}`}</div>
       </div>
 
       <div class="cards cards-5">
@@ -9176,6 +9191,8 @@ auth.onAuthStateChanged(async function(user){
     } else if(puedeEditar){
       document.getElementById('btnEditBI').onclick = ()=>{ biReiniciarCambios(); editing=true; render(); };
     }
+    const btnExcelBI = document.getElementById('btnExcelBI');
+    if(btnExcelBI) btnExcelBI.onclick = ()=>exportarBudgetItExcel(anio, data);
     document.querySelectorAll('[data-bi-anio]').forEach(btn=>{
       btn.onclick = ()=>{
         if(editing) return;
