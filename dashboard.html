@@ -365,6 +365,27 @@ main{flex:1;padding:20px 32px;width:100%;}
 
   .panel{border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-bottom:18px; max-width:100%; overflow-x:hidden; background:linear-gradient(160deg,var(--panel-a),var(--panel-b)); box-shadow:0 8px 20px rgba(26,26,31,0.07), 0 2px 6px rgba(26,26,31,0.05);}
   .panel h3{margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--sub);}
+  /* ===== Tickets Soporte — estilo nuevo (dic. 2026, aprobado por amartinez con vista previa) =====
+     Acotado a la pestaña (.ts): tarjetas planas sin degradado, número protagonista, comparación vs. mes anterior,
+     gráfica y ranking lado a lado. Si funciona bien, el mismo estilo se lleva a las demás pestañas. */
+  .ts .panel{background:var(--card-bg); box-shadow:none; border-radius:12px;}
+  .ts-kpis{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:18px;}
+  @media (max-width:1100px){ .ts-kpis{grid-template-columns:repeat(2,minmax(0,1fr));} }
+  @media (max-width:480px){ .ts-kpis{grid-template-columns:1fr;} }
+  .ts-kpi{background:var(--row-alt-bg); border:1px solid var(--line); border-radius:12px; padding:14px 16px; min-width:0;}
+  .ts-kpi .t{font-size:12px; color:var(--sub);}
+  .ts-kpi .n{font-size:26px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; margin:2px 0; line-height:1.2;}
+  .ts-kpi .d{font-size:12px; color:var(--sub);}
+  .ts-kpi .d.sube{color:var(--crit);} .ts-kpi .d.baja{color:var(--good);}
+  .ts-bento{display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:18px; align-items:start;}
+  @media (max-width:1100px){ .ts-bento{grid-template-columns:minmax(0,1fr);} }
+  .ts-rank-row{display:grid; grid-template-columns:minmax(0,1fr) 72px 58px 66px; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line);}
+  .ts-rank-row:last-child{border-bottom:none;}
+  .ts-rank-row .nom{font-size:13px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .ts-bar{height:4px; border-radius:2px; background:var(--track-bg); margin-top:4px; overflow:hidden;}
+  .ts-bar i{display:block; height:100%; border-radius:2px;}
+  .ts-num{text-align:right; font-variant-numeric:tabular-nums; font-weight:700; font-size:13px; color:var(--ink);}
+  .ts-sub{text-align:right; font-size:11px; color:var(--sub); white-space:nowrap;}
   canvas{max-height:320px;}
 
   .editbar{display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px;}
@@ -7598,166 +7619,210 @@ auth.onAuthStateChanged(async function(user){
   // 2025 inventados + tabla larga por ingeniero) a petición explícita del cliente, portando el diseño
   // ya validado en el Artifact publicado. Mientras no se cargue un Excel real de ${'2025'} el
   // comparativo se deja como pendiente (banner), nunca con números de relleno.
+  // Tickets Soporte — estilo nuevo (dic. 2026): mismos datos y cálculos de siempre (state.ingenieros), solo cambia
+  // la presentación. Si el mes de state.periodo_actual no había terminado al momento de la última carga, está incompleto: las
+  // comparaciones (vs. mes anterior, mes más alto, promedio) usan el último mes CERRADO para no dar caídas falsas.
+  function tsOscuro(){
+    const t = document.documentElement.getAttribute('data-theme');
+    return t==='dark' || (t!=='light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  function tsEstiloGrafica(){
+    const cs = getComputedStyle(document.documentElement);
+    const sub = (cs.getPropertyValue('--sub')||'').trim() || '#6B7280';
+    return { sub, grid: tsOscuro() ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.06)', gris: tsOscuro() ? '#3A3F47' : '#D5D9DF' };
+  }
+  function tsOpciones(extra){
+    const e = tsEstiloGrafica();
+    return Object.assign({ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:ctx=> ` ${ctx.dataset.label ? ctx.dataset.label+': ' : ''}${Number(ctx.parsed.y).toLocaleString('es-MX')}` } } },
+      scales:{ x:{ grid:{display:false}, ticks:{color:e.sub, font:{size:11}} },
+               y:{ beginAtZero:true, border:{display:false}, grid:{color:e.grid}, ticks:{color:e.sub, font:{size:11}, maxTicksLimit:5, callback:v=>Number(v).toLocaleString('es-MX')} } }
+    }, extra||{});
+  }
+  // Línea punteada de promedio con su etiqueta a la derecha (plugin local de Chart.js, sin librerías nuevas).
+  function tsPluginPromedio(valor, texto){
+    return { id:'tsPromedio', afterDatasetsDraw(ch){
+      if(!valor) return;
+      const y = ch.scales.y.getPixelForValue(valor), a = ch.chartArea, ctx = ch.ctx, e = tsEstiloGrafica();
+      ctx.save(); ctx.strokeStyle = e.sub; ctx.lineWidth = 1; ctx.setLineDash([4,4]);
+      ctx.beginPath(); ctx.moveTo(a.left, y); ctx.lineTo(a.right, y); ctx.stroke();
+      ctx.setLineDash([]); ctx.fillStyle = e.sub; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText(texto, a.right, y - 5); ctx.restore();
+    }};
+  }
+
   function renderIngenieros(c){
     const hasta = idxMes(state.periodo_actual);
     const mesesCortos = MESES.slice(0,hasta+1);
     const ing = state.ingenieros || {};
-    const mesaSoporteIT = (ing.mesa_soporte_it || new Array(12).fill(0)).slice(0,hasta+1);
-    const totalMesa = mesaSoporteIT.reduce((a,b)=>a+Number(b||0),0);
-    const promedioMesa = mesaSoporteIT.length ? Math.round(totalMesa/mesaSoporteIT.length) : 0;
+    const mesaSoporteIT = (ing.mesa_soporte_it || new Array(12).fill(0)).slice(0,hasta+1).map(v=>Number(v||0));
+    const totalMesa = mesaSoporteIT.reduce((a,b)=>a+b,0);
     const cerrados = Number(ing.total_cerrados||0);
     const pctCerrados = totalMesa ? Math.round((cerrados/totalMesa)*1000)/10 : 0;
     // yoy2025 = null significa "todavía no se cargó el Excel 2025" (ver migración en load()) — a
     // propósito NO se rellena con new Array(12).fill(0), para no confundir "sin datos" con "0 tickets".
     const yoy2025 = Array.isArray(ing.yoy_2025) ? ing.yoy_2025.slice(0,hasta+1) : null;
 
+    // Último mes cerrado: el mes de periodo_actual solo está completo si la última carga de tickets (InvGate o
+    // Excel, state.carga.fecha) es posterior a que terminara ese mes. Sin fecha de carga se usa el calendario.
+    const fechaCargaTs = (state.carga && state.carga.fecha) ? new Date(state.carga.fecha) : new Date();
+    const finMesPeriodo = new Date(Number(state.anio), hasta + 1, 1);
+    const mesEnCurso = !(fechaCargaTs >= finMesPeriodo);
+    const iRef = (mesEnCurso && hasta > 0) ? hasta - 1 : hasta;
+    const cerradosSerie = mesaSoporteIT.slice(0, iRef+1);
+    const promedioMes = cerradosSerie.length ? Math.round(cerradosSerie.reduce((a,b)=>a+b,0)/cerradosSerie.length) : 0;
+    const vRef = mesaSoporteIT[iRef] || 0, vAnt = iRef > 0 ? (mesaSoporteIT[iRef-1] || 0) : 0;
+    const deltaPct = vAnt ? Math.round(((vRef - vAnt)/vAnt)*1000)/10 : null;
+    const iMax = cerradosSerie.reduce((im,v,i,arr)=> v>arr[im] ? i : im, 0);
+    const difProm = promedioMes ? Math.round(((vRef - promedioMes)/promedioMes)*1000)/10 : null;
+
     const DIAS_SEMANA = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-    const soportePorDiaSemana = ing.por_dia_semana || new Array(7).fill(0);
-    const totalSoportePorDia = soportePorDiaSemana.reduce((a,b)=>a+Number(b||0),0);
-    const idxDiaPicoSoporte = soportePorDiaSemana.reduce((iMax,v,i,arr)=> v>arr[iMax] ? i : iMax, 0);
+    const soportePorDiaSemana = (ing.por_dia_semana || new Array(7).fill(0)).map(v=>Number(v||0));
+    const totalSoportePorDia = soportePorDiaSemana.reduce((a,b)=>a+b,0);
+    const idxDiaPicoSoporte = soportePorDiaSemana.reduce((iMx,v,i,arr)=> v>arr[iMx] ? i : iMx, 0);
 
     const HORAS_DIA = Array.from({length:24}, (_,i)=> i+'h');
-    const soportePorHoraDia = ing.por_hora_dia || new Array(24).fill(0);
-    const totalSoportePorHora = soportePorHoraDia.reduce((a,b)=>a+Number(b||0),0);
-    const idxHoraPicoSoporte = soportePorHoraDia.reduce((iMax,v,i,arr)=> v>arr[iMax] ? i : iMax, 0);
+    const soportePorHoraDia = (ing.por_hora_dia || new Array(24).fill(0)).map(v=>Number(v||0));
+    const totalSoportePorHora = soportePorHoraDia.reduce((a,b)=>a+b,0);
+    const idxHoraPicoSoporte = soportePorHoraDia.reduce((iMx,v,i,arr)=> v>arr[iMx] ? i : iMx, 0);
     const horaAcotadaSoporte = acotarPorHora(HORAS_DIA, soportePorHoraDia);
 
     const agentes = (ing.agentes || []).map(a=>({...a, total: a.meses.reduce((x,y)=>x+Number(y||0),0)}))
       .sort((a,b)=> a.nombre==='Soporte Prime' ? 1 : b.nombre==='Soporte Prime' ? -1 : b.total-a.total);
     const maxAgenteTotal = Math.max(1, ...agentes.map(a=>a.total), 1);
-    // Paleta categórica validada (skill dataviz) — un color fijo por ingeniero, "Soporte Prime" aparte
-    // en gris neutro (no es una persona, no debe competir visualmente con los ingenieros reales).
-    const PALETA_ING = ['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)','var(--s6)','var(--s7)','var(--s8)'];
 
     const categorias = (ing.categorias || []).slice(0,8);
     const maxCatTotal = Math.max(1, ...categorias.map(cat=>cat.total), 1);
 
-    // Mini-gráfica de tendencia por ingeniero (sept. 2026) — SVG a mano en vez de Chart.js por fila
-    // (serían 9 gráficas más). El color se pasa por "style" y no por el atributo stroke/fill: un
-    // atributo SVG plano no resuelve var(--token), solo lo hace la propiedad CSS (mismo bug que se
-    // encontró y corrigió en el Artifact "Pulso de Soporte IT").
-    function sparkline(meses, color){
-      const w=90, h=24;
-      const max = Math.max(1, ...meses);
-      const pts = meses.map((v,i)=> `${(meses.length>1 ? (i/(meses.length-1))*w : 0).toFixed(1)},${(h-(Number(v||0)/max)*h).toFixed(1)}`).join(' ');
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;"><polyline points="${pts}" fill="none" style="stroke:${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+    // Mini-gráfica de tendencia (SVG a mano, no Chart.js por fila). El color va por "style": un atributo SVG
+    // plano no resuelve var(--token) (bug ya visto en el Artifact "Pulso de Soporte IT").
+    function sparkline(meses, color, w, h, ancho){
+      w = w || 72; h = h || 22;
+      const vals = meses.map(v=>Number(v||0));
+      const max = Math.max(...vals), min = Math.min(...vals), rango = (max - min) || 1;
+      const pts = vals.map((v,i)=> `${(vals.length>1 ? (i/(vals.length-1))*(w-4)+2 : w/2).toFixed(1)},${(h-3-((v-min)/rango)*(h-6)).toFixed(1)}`).join(' ');
+      return `<svg ${ancho ? 'width="100%" preserveAspectRatio="none"' : `width="${w}"`} height="${h}" viewBox="0 0 ${w} ${h}" style="display:block; max-width:100%;"><polyline points="${pts}" fill="none" style="stroke:${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
     }
+    const fmt = n => Number(n||0).toLocaleString('es-MX');
+    const nombreMes = i => MESES[i] || '';
+
+    const kpiTotal = `<div class="ts-kpi"><div class="t">Tickets ${state.anio} · Ene–${escEsv(state.periodo_actual)}</div><div class="n">${fmt(totalMesa)}</div><div class="d">${fmt(promedioMes)} promedio al mes</div></div>`;
+    const kpiMes = `<div class="ts-kpi"><div class="t">${escEsv(nombreMes(iRef))}${mesEnCurso ? ' · último mes completo' : ''}</div><div class="n">${fmt(vRef)}</div>
+      <div class="d ${deltaPct===null ? '' : (deltaPct>0 ? 'sube' : (deltaPct<0 ? 'baja' : ''))}">${deltaPct===null ? 'sin mes anterior para comparar' : `${deltaPct>0?'▲':(deltaPct<0?'▼':'=')} ${Math.abs(deltaPct)}% vs. ${escEsv(nombreMes(iRef-1).toLowerCase())}`}</div></div>`;
+    const kpi3 = cerrados > 0
+      ? `<div class="ts-kpi"><div class="t">Cerrados</div><div class="n">${pctCerrados}%</div><div class="d">${fmt(cerrados)} de ${fmt(totalMesa)}</div></div>`
+      : `<div class="ts-kpi"><div class="t">Mes más alto</div><div class="n">${escEsv(nombreMes(iMax).slice(0,3))}</div><div class="d">${fmt(cerradosSerie[iMax])} tickets</div></div>`;
+    const kpiTend = `<div class="ts-kpi"><div class="t">Tendencia</div><div style="margin:6px 0 4px;">${sparkline(cerradosSerie, COLOR_SOPORTE, 260, 30, true)}</div>
+      <div class="d ${difProm===null ? '' : (difProm>0 ? 'sube' : (difProm<0 ? 'baja' : ''))}">${difProm===null ? 'sin datos' : `${escEsv(nombreMes(iRef))} ${Math.abs(difProm)}% ${difProm>0?'sobre':(difProm<0?'bajo':'igual a')}${difProm===0?'':' el'} promedio`}</div></div>`;
 
     c.innerHTML = `
+      <div class="ts">
       <div class="title">Tickets Soporte</div>
 
+      <div class="ts-kpis">${kpiTotal}${kpiMes}${kpi3}${kpiTend}</div>
+
       ${!yoy2025 ? `
-      <div class="placeholder" style="text-align:left; display:flex; align-items:center; gap:14px; padding:16px 20px;">
-        <span style="font-size:22px;">⏳</span>
+      <div class="placeholder" style="text-align:left; display:flex; align-items:center; gap:14px; padding:14px 18px; margin-bottom:18px;">
+        <span style="font-size:20px;">⏳</span>
         <div><b style="color:var(--ink);">Comparativo ${state.anio-1} pendiente.</b> En cuanto se cargue el Excel de ${state.anio-1} aquí aparece el YoY completo — por ahora no se muestran cifras de ${state.anio-1} para no inventar datos.</div>
       </div>` : `
       <div class="panel">
         <h3>Tickets de Soporte IT — ${state.anio-1} vs ${state.anio}</h3>
-        <div style="height:260px; position:relative;"><canvas id="chartIngenierosYoy"></canvas></div>
+        <div style="height:240px; position:relative;"><canvas id="chartIngenierosYoy"></canvas></div>
       </div>`}
 
-      <div class="cards" style="margin-bottom:16px;">
-        <div class="card"><div class="head" style="background:${cardGrad(COLOR_SOPORTE)}">Total ${state.anio} (Ene-${state.periodo_actual})</div>
-          <div class="body"><div class="big">${totalMesa.toLocaleString('es-MX')}</div><div class="lbl">tickets de Soporte</div></div></div>
-        <div class="card"><div class="head" style="background:${cardGrad(COLOR_SOPORTE)}">Cerrados</div>
-          <div class="body"><div class="big">${totalMesa?pctCerrados+'%':'—'}</div><div class="lbl">${cerrados.toLocaleString('es-MX')} de ${totalMesa.toLocaleString('es-MX')}</div></div></div>
-        <div class="card"><div class="head" style="background:${cardGrad(COLOR_SOPORTE)}">Día con más tickets</div>
-          <div class="body"><div class="big">${totalSoportePorDia ? DIAS_SEMANA[idxDiaPicoSoporte] : '—'}</div><div class="lbl">${totalSoportePorDia ? soportePorDiaSemana[idxDiaPicoSoporte].toLocaleString('es-MX')+' tickets creados' : 'sin datos'}</div></div></div>
-        <div class="card"><div class="head" style="background:${cardGrad(COLOR_SOPORTE)}">Hora pico</div>
-          <div class="body"><div class="big">${totalSoportePorHora ? idxHoraPicoSoporte+':00' : '—'}</div><div class="lbl">${totalSoportePorHora ? soportePorHoraDia[idxHoraPicoSoporte].toLocaleString('es-MX')+' tickets creados' : 'sin datos'}</div></div></div>
-      </div>
-
-      <div class="panel"><h3>Tickets por mes</h3><div style="height:240px; position:relative;"><canvas id="chartIngenierosMes"></canvas></div></div>
-
-      <div class="cards cards-2">
-        <div class="panel"><h3>Por día de la semana</h3>
-          ${totalSoportePorDia===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `<canvas id="chartIngenierosDia"></canvas>`}
+      <div class="ts-bento">
+        <div class="panel"><h3>Tickets por mes</h3><div style="height:300px; position:relative;"><canvas id="chartIngenierosMes"></canvas></div>
+          ${mesEnCurso ? `<div class="foot" style="margin-top:8px;">${escEsv(state.periodo_actual)} está incompleto en la última carga (barra clara): no entra al promedio ni a las comparaciones.</div>` : ''}
         </div>
-        <div class="panel"><h3>Por hora del día</h3>
-          ${totalSoportePorHora===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `<canvas id="chartIngenierosHora"></canvas>`}
-        </div>
-      </div>
-
-      <div class="panel">
-        <h3>Ranking de ingenieros (Ene-${state.periodo_actual})</h3>
-        ${agentes.length===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `
-        <div style="display:flex; flex-direction:column; gap:12px;">
-          ${agentes.map((a,i)=>{
-            const esPrime = a.nombre==='Soporte Prime';
-            const color = esPrime ? 'var(--sprime)' : PALETA_ING[i % PALETA_ING.length];
-            const pct = Math.round((a.total/maxAgenteTotal)*100);
-            return `
-            <div style="display:grid; grid-template-columns:minmax(0,1fr) 90px 95px 70px; align-items:center; gap:12px;">
-              <div style="min-width:0; display:flex; align-items:center; gap:8px;">
-                <span style="width:9px; height:9px; border-radius:50%; background:${color}; flex:none;"></span>
+        <div class="panel">
+          <h3>Ranking de ingenieros (Ene-${state.periodo_actual})</h3>
+          ${agentes.length===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `
+          <div>
+            ${agentes.map(a=>{
+              const esPrime = a.nombre==='Soporte Prime';
+              const pct = Math.round((a.total/maxAgenteTotal)*100);
+              return `
+              <div class="ts-rank-row">
                 <div style="min-width:0;">
-                  <div style="font-size:13px; font-weight:600; color:var(--ink); ${esPrime?'font-style:italic;':''} white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escEsv(a.nombre)}</div>
-                  <div style="height:6px; border-radius:4px; background:var(--line); margin-top:4px; overflow:hidden;">
-                    <div style="height:100%; width:${pct}%; background:${color}; ${esPrime?'opacity:.55;':''}"></div>
-                  </div>
+                  <div class="nom" style="${esPrime?'font-style:italic; color:var(--sub);':''}" title="${escEsv(a.nombre)}">${escEsv(a.nombre)}</div>
+                  <div class="ts-bar"><i style="width:${pct}%; background:${esPrime ? 'var(--sprime)' : COLOR_SOPORTE};"></i></div>
                 </div>
-              </div>
-              <div>${sparkline(a.meses, color)}</div>
-              <div style="text-align:right; font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--ink);">${a.total.toLocaleString('es-MX')}</div>
-              <div style="text-align:right; font-size:11px; color:var(--sub);">${esPrime ? '' : (a.promedio!==null && a.promedio!==undefined ? a.promedio+'h prom.' : 's/d')}</div>
-            </div>`;
-          }).join('')}
+                <div>${sparkline((a.meses||[]).slice(0, iRef+1), 'var(--sub)')}</div>
+                <div class="ts-num">${fmt(a.total)}</div>
+                <div class="ts-sub">${esPrime ? '' : (a.promedio!==null && a.promedio!==undefined ? a.promedio+'h prom.' : 's/d')}</div>
+              </div>`;
+            }).join('')}
+          </div>
+          <div class="foot" style="margin-top:10px;">"Soporte Prime" agrupa a quienes no se miden de forma individual (líderes/Mesa de Control) y los tickets sin agente asignado.</div>
+          `}
         </div>
-        <div class="foot" style="margin-top:12px;">"Soporte Prime" agrupa a quienes no se miden de forma individual (líderes/Mesa de Control) y los tickets sin agente asignado.</div>
-        `}
+      </div>
+
+      <div class="cards cards-2" style="margin-bottom:0;">
+        <div class="panel"><h3>Por día de la semana${totalSoportePorDia ? ` · pico: ${DIAS_SEMANA[idxDiaPicoSoporte]} (${fmt(soportePorDiaSemana[idxDiaPicoSoporte])})` : ''}</h3>
+          ${totalSoportePorDia===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `<div style="height:230px; position:relative;"><canvas id="chartIngenierosDia"></canvas></div>`}
+        </div>
+        <div class="panel"><h3>Por hora del día${totalSoportePorHora ? ` · pico: ${idxHoraPicoSoporte}:00 (${fmt(soportePorHoraDia[idxHoraPicoSoporte])})` : ''}</h3>
+          ${totalSoportePorHora===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `<div style="height:230px; position:relative;"><canvas id="chartIngenierosHora"></canvas></div>`}
+        </div>
       </div>
 
       <div class="panel">
         <h3>Categorías más atendidas (Ene-${state.periodo_actual})</h3>
         ${categorias.length===0 ? `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen 2026".</p></div>` : `
-        <div style="display:flex; flex-direction:column; gap:9px;">
-          ${categorias.map((cat,i)=>{
+        <div>
+          ${categorias.map(cat=>{
             const pct = Math.round((cat.total/maxCatTotal)*100);
             return `
-            <div style="display:grid; grid-template-columns:minmax(0,1fr) 80px; align-items:center; gap:12px;">
+            <div class="ts-rank-row" style="grid-template-columns:minmax(0,1fr) 70px;">
               <div style="min-width:0;">
-                <div style="font-size:13px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escEsv(cat.categoria)}${cat.categoria==='Reset de Token VPN' ? ' <span style="color:var(--sub); font-weight:400;">(ambas mesas)</span>' : ''}</div>
-                <div style="height:6px; border-radius:4px; background:var(--line); margin-top:4px; overflow:hidden;">
-                  <div style="height:100%; width:${pct}%; background:${PALETA_ING[i % PALETA_ING.length]};"></div>
-                </div>
+                <div class="nom">${escEsv(cat.categoria)}${cat.categoria==='Reset de Token VPN' ? ' <span style="color:var(--sub);">(ambas mesas)</span>' : ''}</div>
+                <div class="ts-bar"><i style="width:${pct}%; background:${COLOR_SOPORTE};"></i></div>
               </div>
-              <div style="text-align:right; font-family:var(--font-mono); font-size:13px; font-weight:700; color:var(--ink);">${cat.total.toLocaleString('es-MX')}</div>
+              <div class="ts-num">${fmt(cat.total)}</div>
             </div>`;
           }).join('')}
         </div>
         `}
       </div>
+      </div>
     `;
+
+    const est = tsEstiloGrafica();
+    const resaltarMax = vals => { const m = Math.max(...vals); return vals.map(v=> v===m && m>0 ? COLOR_SOPORTE : est.gris); };
 
     if(charts.ingenierosYoy) charts.ingenierosYoy.destroy();
     if(yoy2025){
       charts.ingenierosYoy = new Chart(document.getElementById('chartIngenierosYoy'), {
         type:'bar',
-        data:{ labels: mesesCortos, datasets:[
-          { label:String(state.anio-1), data: yoy2025, backgroundColor:COLOR_SOPORTE_CLARO, borderRadius:4 },
-          { label:String(state.anio), data: mesaSoporteIT, backgroundColor: COLOR_SOPORTE, borderRadius:4 }
+        data:{ labels: mesesCortos.map(m=>m.slice(0,3)), datasets:[
+          { label:String(state.anio-1), data: yoy2025, backgroundColor: est.gris, borderRadius:4, maxBarThickness:28 },
+          { label:String(state.anio), data: mesaSoporteIT, backgroundColor: COLOR_SOPORTE, borderRadius:4, maxBarThickness:28 }
         ]},
-        options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom'}}, scales:{y:{beginAtZero:true}}}
+        options: tsOpciones({ plugins:{ legend:{ display:true, position:'top', align:'end', labels:{ color:est.sub, boxWidth:10, boxHeight:10, font:{size:11} } } } })
       });
     }
 
     if(charts.ingenierosMes) charts.ingenierosMes.destroy();
     charts.ingenierosMes = new Chart(document.getElementById('chartIngenierosMes'), {
       type:'bar',
-      data:{ labels: mesesCortos, datasets:[
-        { label:'Tickets Soporte', data: mesaSoporteIT, backgroundColor: COLOR_SOPORTE, borderRadius:4 }
+      data:{ labels: mesesCortos.map(m=>m.slice(0,3)), datasets:[
+        { label:'Tickets', data: mesaSoporteIT, borderRadius:4, maxBarThickness:36,
+          backgroundColor: mesaSoporteIT.map((_,i)=> i===iRef ? COLOR_SOPORTE : (i>iRef ? COLOR_SOPORTE_CLARO : est.gris)) }
       ]},
-      options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}}}
+      options: tsOpciones(),
+      plugins: [tsPluginPromedio(promedioMes, 'prom. ' + fmt(promedioMes))]
     });
 
     if(charts.ingenierosDia) charts.ingenierosDia.destroy();
     if(totalSoportePorDia>0){
       charts.ingenierosDia = new Chart(document.getElementById('chartIngenierosDia'), {
         type:'bar',
-        data:{ labels: DIAS_SEMANA, datasets:[
-          { label:'Tickets Soporte', data: soportePorDiaSemana, backgroundColor: COLOR_SOPORTE, borderRadius:4 }
+        data:{ labels: DIAS_SEMANA.map(d=>d.slice(0,3)), datasets:[
+          { label:'Tickets', data: soportePorDiaSemana, backgroundColor: resaltarMax(soportePorDiaSemana), borderRadius:4, maxBarThickness:32 }
         ]},
-        options:{responsive:true, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}}}
+        options: tsOpciones()
       });
     }
 
@@ -7765,10 +7830,10 @@ auth.onAuthStateChanged(async function(user){
     if(totalSoportePorHora>0){
       charts.ingenierosHora = new Chart(document.getElementById('chartIngenierosHora'), {
         data:{ labels: horaAcotadaSoporte.labels, datasets:[
-          { type:'bar', label:'Tickets Soporte', data: horaAcotadaSoporte.valores, backgroundColor: COLOR_SOPORTE, borderRadius:4, order:2 },
-          { type:'line', label:'Tendencia (promedio móvil)', data: promedioMovil(horaAcotadaSoporte.valores, 3), borderColor:'#F59E0B', backgroundColor:'#F59E0B', tension:0.3, pointRadius:3, borderWidth:2.5, order:1 }
+          { type:'bar', label:'Tickets', data: horaAcotadaSoporte.valores, backgroundColor: resaltarMax(horaAcotadaSoporte.valores), borderRadius:3, order:2 },
+          { type:'line', label:'Promedio móvil', data: promedioMovil(horaAcotadaSoporte.valores, 3), borderColor: est.sub, borderWidth:1.5, borderDash:[3,3], tension:0.35, pointRadius:0, order:1 }
         ]},
-        options:{responsive:true, plugins:{legend:{position:'bottom'}}, scales:{y:{beginAtZero:true}}}
+        options: tsOpciones()
       });
     }
   }
