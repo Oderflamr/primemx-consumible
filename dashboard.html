@@ -10238,6 +10238,7 @@ auth.onAuthStateChanged(async function(user){
       const d = redcorp.doc;
       if(tab !== 'redcorp' || !d || !document.getElementById('rcRaiz')){ clearInterval(redcorpReloj); redcorpReloj = null; return; }
       document.querySelectorAll('.rc-badge').forEach(el => { el.innerHTML = badgeVivoRedcorp(d.recibido); });
+      document.querySelectorAll('.rc-hace').forEach(el => { el.textContent = textoHaceRedcorp(d.recibido); });
     }, 15000);
     if(!redcorpPulso) redcorpPulso = setInterval(() => {
       const vivos = REDCORP_CARRIERS.map(k => charts['redcorp_' + k.id]).filter(ch => ch && ch.canvas && ch.canvas.isConnected);
@@ -10304,6 +10305,27 @@ auth.onAuthStateChanged(async function(user){
   }
   // Llega un envío nuevo de PRTG: se actualiza todo en su lugar (KPIs, textos y la gráfica con animación
   // suave). Regresa false si la pestaña no está armada todavía (entonces se pinta completa).
+  // Franja de resumen arriba (rediseño dic. 2026, mockup aprobado): Total Play, Telmex y WiFi de un vistazo. Mismos datos
+  // que las secciones de abajo; se vuelve a pintar en cada envío de PRTG junto con lo demás (refrescarRedcorpEnSitio).
+  function resumenTopRedcorpHtml(d){
+    const { res } = datosRedcorp(d);
+    const w = datosWifiRedcorp(d);
+    const tile = (color, nombre, valor, sub, f) => `<div class="rc-tile">
+        <div class="t"><i style="background:${color}"></i>${nombre}</div>
+        <div class="n">${valor}</div><div class="s">${sub}</div>
+        ${f !== null && f !== undefined ? `<div class="rc-tbar"><i style="width:${Math.min(100, f*100)}%; background:${rcColorUso(f)};"></i></div>` : ''}
+      </div>`;
+    const carriers = REDCORP_CARRIERS.map(k => {
+      const r = res[k.id];
+      if(!r) return tile(k.color, escEsv(k.nombre), '—', 'sin datos de hoy', null);
+      const f = k.contratado ? r.ultimo[2] / k.contratado.bajada : null;
+      return tile(k.color, escEsv(k.nombre), rcMbit(r.ultimo[2]), `bajada ahora${k.contratado ? ' · ' + rcPct(f) + ' de ' + k.contratado.bajada.toLocaleString('es-MX') + ' Mbit/s' : ''}`, f);
+    }).join('');
+    const ap = apsEfectivosRedcorp(w);
+    const wifi = tile(REDCORP_WIFI_COLOR, 'WiFi', w.res ? fmtMX(w.res.ahora[1]) : '—',
+      `dispositivos ahora${ap.activos !== null && ap.activos !== undefined ? ' · ' + ap.activos + ' de ' + REDCORP_WIFI_AP_TOTAL + ' AP activos' : ''}`, null);
+    return carriers + wifi;
+  }
   function refrescarRedcorpEnSitio(){
     const d = redcorp.doc;
     if(!d || !document.getElementById('rcRaiz')) return false;
@@ -10327,6 +10349,7 @@ auth.onAuthStateChanged(async function(user){
     }
     if(!refrescarWifiRedcorp(d)) return false;
     document.querySelectorAll('.rc-badge').forEach(el => { el.innerHTML = badgeVivoRedcorp(d.recibido); });
+    const rcRes = document.getElementById('rcResumenTop'); if(rcRes) rcRes.innerHTML = resumenTopRedcorpHtml(d);
     return true;
   }
 
@@ -10841,7 +10864,7 @@ auth.onAuthStateChanged(async function(user){
     const fechaTxt = new Date(d.fecha + 'T12:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'long' });
     const aviso = d.fecha !== hoy ? `Mostrando el <b>${fechaTxt}</b>: todavía no llega la primera actualización de hoy.`
       : minutosSinDatos > 90 ? `⚠️ El servidor de PRTG no manda datos desde las <b>${fmtHora(d.recibido)}</b>. Revisar la tarea "PrimeMX REDCORP - Trafico PRTG" en SERVERRED.` : '';
-    const btnVista = (id, txt) => `<button data-rc-vista="${id}" style="padding:5px 12px; font-size:13px;${redcorpVista === id ? ' background:var(--tp); color:#fff; border-color:var(--tp);' : ''}">${txt}</button>`;
+    const btnVista = (id, txt) => `<button type="button" data-rc-vista="${id}" class="${redcorpVista === id ? 'activo' : ''}">${txt}</button>`;
     c.innerHTML = `
       <style>
         .rc-vivo{font-size:12px; font-weight:600; padding:3px 10px; border-radius:999px; background:var(--ok-soft); color:var(--ok); display:inline-flex; align-items:center; gap:6px;}
@@ -10850,13 +10873,26 @@ auth.onAuthStateChanged(async function(user){
         .rc-ap-dot{animation:rcLatido 1.4s ease-in-out infinite;}
         @keyframes rcLatido{0%,100%{opacity:1; transform:scale(1);} 50%{opacity:.35; transform:scale(.7);}}
         .rc-nuevo{animation:rcNuevo 1.6s ease-out;}
+        .rc-tiles{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:18px;}
+        .rc-tile{background:var(--row-alt-bg); border:1px solid var(--line); border-radius:12px; padding:12px 14px;}
+        .rc-tile .t{font-size:12.5px; color:var(--sub); display:flex; align-items:center; gap:7px;}
+        .rc-tile .t i{width:8px; height:8px; border-radius:50%; display:inline-block;}
+        .rc-tile .n{font-size:24px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; margin-top:2px;}
+        .rc-tile .s{font-size:11.5px; color:var(--sub);}
+        .rc-tbar{height:6px; border-radius:3px; background:var(--track-bg); overflow:hidden; margin-top:8px;}
+        .rc-tbar i{display:block; height:100%; border-radius:3px; transition:width .7s ease;}
+        .rc-seg{display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+        #caidas-root .rc-seg button{border:none; border-radius:0; padding:5px 12px; font-size:12.5px; background:transparent; color:var(--ink-soft);}
+        #caidas-root .rc-seg button.activo{background:var(--ink); color:var(--bg); font-weight:600;}
+        @media (max-width:700px){ .rc-tiles{grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;} .rc-tile{padding:10px;} .rc-tile .n{font-size:17px;} .rc-tile .s{font-size:10.5px;} }
         @keyframes rcNuevo{0%{color:var(--ok);} 100%{color:inherit;}}
       </style>
       <div class="title">RedCorp</div>
-      <div id="rcRaiz" class="oculto-en-carrusel" style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div style="display:flex; gap:6px;">${btnVista('dia', 'Día completo')}${btnVista('hora', 'Última hora')}</div>
+      <div id="rcRaiz" class="oculto-en-carrusel" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <span style="font-size:12.5px; color:var(--sub); display:inline-flex; align-items:center; gap:8px;">${d.fecha === hoy ? `<span class="rc-badge">${badgeVivoRedcorp(d.recibido)}</span>` : ''}<span class="rc-hace">${textoHaceRedcorp(d.recibido)}</span></span>
+        <div class="rc-seg">${btnVista('dia', 'Día completo')}${btnVista('hora', 'Última hora')}</div>
       </div>
-      <div class="oculto-en-carrusel" style="height:14px;"></div>
+      <div id="rcResumenTop" class="rc-tiles oculto-en-carrusel">${resumenTopRedcorpHtml(d)}</div>
       ${guiaRedcorpHtml()}
       ${aviso ? `<div class="panel" style="margin-bottom:16px; background:var(--warn-soft); border-color:var(--warn);">${aviso}</div>` : ''}
       ${REDCORP_CARRIERS.map((k, i) => {
