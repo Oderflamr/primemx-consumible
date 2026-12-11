@@ -791,6 +791,22 @@ main{flex:1;padding:20px 32px;width:100%;}
   .bi-cattrack b{position:absolute; top:-3px; width:2px; height:14px; background:var(--ink); border-radius:1px; transform:translateX(-1px);}
   .bi-graf2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px;}
   @media (max-width:900px){ .bi-graf2{grid-template-columns:minmax(0,1fr) !important;} }
+  .ex-lista{display:flex; flex-direction:column; gap:10px;}
+  .ex-card{border:1px solid var(--line); border-radius:10px; padding:12px 14px;}
+  .ex-cab{display:flex; justify-content:space-between; gap:10px; align-items:flex-start;}
+  .ex-nom{font-size:13.5px; font-weight:600; color:var(--ink);}
+  .ex-sub{font-size:11.5px; color:var(--sub); margin-top:1px;}
+  .ex-cuenta{font-size:12px; font-weight:600; color:var(--ink-soft); font-variant-numeric:tabular-nums; white-space:nowrap;}
+  .ex-prog{height:5px; border-radius:3px; background:var(--track-bg); overflow:hidden; margin:9px 0 10px;}
+  .ex-prog i{display:block; height:100%; background:#D97706; border-radius:3px;}
+  .ex-pasos{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--sub);}
+  .ex-pasos span{display:inline-flex; align-items:center; gap:6px;} .ex-pasos span.hecho{color:var(--ink);}
+  .ex-ck{width:15px; height:15px; border-radius:50%; border:1.5px solid var(--line); display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box;}
+  .ex-ck.ok{background:#16A34A; border-color:#16A34A; color:#fff;}
+  .ex-mes{display:grid; grid-template-columns:96px minmax(0,1fr) 28px; gap:10px; align-items:center; font-size:12.5px; color:var(--ink-soft); padding:5px 0;}
+  .ex-mbar{height:8px; border-radius:4px; background:var(--track-bg); overflow:hidden;}
+  .ex-mbar i{display:block; height:100%; background:#16A34A; border-radius:4px;}
+  .ex-mes b{text-align:right; color:var(--ink); font-variant-numeric:tabular-nums;}
   .ts-bento.mitad{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
   @media (max-width:1100px){ .ts-bento.mitad{grid-template-columns:minmax(0,1fr);} }
   .mc-cuando{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:22px;}
@@ -11148,6 +11164,52 @@ auth.onAuthStateChanged(async function(user){
     arrancarRelojAws();
   }
 
+  // ===== Rediseño (dic. 2026, mockup aprobado): indicadores, checklist de las tiendas en proceso y aperturas por mes.
+  // Solo lee los mismos campos del Excel de expansión; la tabla, la edición y la carga no cambian.
+  const PASOS_EXPANSION = [
+    { k:'prep_equipo', n:'Equipo preparado', ok: v => !!v && v !== '-' },
+    { k:'solicitud_arq', n:'ARQ solicitado', ok: v => !!v && v !== '-' },
+    { k:'entregado_arq', n:'ARQ entregado', ok: v => String(v||'').toLowerCase() === 'entregado' },
+    { k:'entrega_impresora', n:'Impresora', ok: v => String(v||'').toLowerCase() === 'entregado' },
+    { k:'internet', n:'Internet', ok: v => !!v && !['-','NADA',''].includes(String(v).trim().toUpperCase()) }
+  ];
+  function resumenExpansionHtml(tiendas, abiertas, enProceso, prospecto, cerradas, esteMes){
+    const MESES_LC = MESES.map(m=>m.toLowerCase());
+    const idxMesTxt = s => { const w = String(s||'').trim().toLowerCase().split(/\s+/); const i = MESES_LC.indexOf(w[0]); const y = Number(w[1]) || Number(state.anio); return i < 0 ? Infinity : y*12 + i; };
+    const porMes = {};
+    abiertas.forEach(x => { const k = String(x.mes||'').trim() || 'Sin mes'; porMes[k] = (porMes[k]||0) + 1; });
+    const meses = Object.keys(porMes).sort((a,b)=> idxMesTxt(a) - idxMesTxt(b));
+    const maxMes = Math.max(1, ...meses.map(m=>porMes[m]));
+    const check = ok => ok
+      ? `<span class="ex-ck ok" aria-label="listo"><svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg></span>`
+      : `<span class="ex-ck" aria-label="pendiente"></span>`;
+    const tarjetas = enProceso.map(x => {
+      const hechos = PASOS_EXPANSION.filter(p => p.ok(x[p.k])).length;
+      return `<div class="ex-card">
+        <div class="ex-cab"><div><div class="ex-nom">${escEsv(x.nombre)}</div><div class="ex-sub">${escEsv(x.clave||'sin clave')} · ${escEsv(x.region||'')}${x.mes ? ' · ' + escEsv(x.mes) : ''}</div></div>
+          <span class="ex-cuenta">${hechos}/${PASOS_EXPANSION.length}</span></div>
+        <div class="ex-prog"><i style="width:${Math.round(hechos*100/PASOS_EXPANSION.length)}%"></i></div>
+        <div class="ex-pasos">${PASOS_EXPANSION.map(p => `<span class="${p.ok(x[p.k]) ? 'hecho' : ''}">${check(p.ok(x[p.k]))}${p.n}</span>`).join('')}</div>
+      </div>`;
+    }).join('');
+    return `
+      <div class="ts-kpis">
+        <div class="ts-kpi"><div class="t">Total de tiendas</div><div class="n">${tiendas.length}</div><div class="d">${prospecto.length} prospecto${prospecto.length===1?'':'s'} sin clave</div></div>
+        <div class="ts-kpi"><div class="t">Abiertas</div><div class="n">${abiertas.length}</div><div class="d">${esteMes} en ${escEsv(state.periodo_actual)}</div></div>
+        <div class="ts-kpi"><div class="t">En proceso</div><div class="n">${enProceso.length}</div><div class="d">con pasos pendientes</div></div>
+        <div class="ts-kpi"><div class="t">Cerradas</div><div class="n">${cerradas.length}</div><div class="d">marcadas manualmente</div></div>
+      </div>
+      <div class="ts-bento">
+        <div class="panel">
+          <h3>Tiendas en proceso</h3>
+          ${enProceso.length ? `<div class="ex-lista">${tarjetas}</div>` : `<div class="placeholder"><p>No hay tiendas en proceso.</p></div>`}
+        </div>
+        <div class="panel">
+          <h3>Aperturas por mes</h3>
+          ${meses.length ? meses.map(m => `<div class="ex-mes"><span>${escEsv(m)}</span><div class="ex-mbar"><i style="width:${Math.round(porMes[m]*100/maxMes)}%"></i></div><b>${porMes[m]}</b></div>`).join('') : `<div class="placeholder"><p>Todavía no hay aperturas.</p></div>`}
+        </div>
+      </div>`;
+  }
   function renderExpansion(c){
     const exp = state.expansion;
     const tiendas = exp.tiendas || [];
@@ -11210,16 +11272,7 @@ auth.onAuthStateChanged(async function(user){
       ${resumenCarga(exp.carga)}
       ${cargaPendienteExpansion ? panelConfirmacionExpansion() : ''}
 
-      <div class="cards">
-        <div class="card"><div class="head" style="--card-acc:${COLOR_EXPANSION}">Total tiendas</div>
-          <div class="body"><div class="big">${tiendas.length}</div><div class="lbl">${prospecto.length} prospecto sin clave</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#16A34A'}">Abiertas</div>
-          <div class="body"><div class="big">${abiertas.length}</div><div class="lbl">${esteMes} etiquetadas "${state.periodo_actual}"</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#D97706'}">En proceso</div>
-          <div class="body"><div class="big">${enProceso.length}</div><div class="lbl">con ARQ o impresora pendiente</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#DC2626'}">Cerradas</div>
-          <div class="body"><div class="big">${cerradas.length}</div><div class="lbl">marcadas manualmente</div></div></div>
-      </div>
+      ${resumenExpansionHtml(tiendas, abiertas, enProceso, prospecto, cerradas, esteMes)}
 
       <div class="panel">
         <div class="editbar">${editing
