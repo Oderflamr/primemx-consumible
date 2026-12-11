@@ -768,6 +768,20 @@ main{flex:1;padding:20px 32px;width:100%;}
   .mc-leyenda{display:flex; flex-direction:column; gap:6px; margin-top:12px; font-size:12.5px; color:var(--sub);}
   .mc-leyenda span{display:flex; align-items:center; gap:8px;} .mc-leyenda b{margin-left:auto; color:var(--ink);}
   .mc-leyenda i{width:10px; height:10px; border-radius:2px; display:inline-block;}
+  .rz-top{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px;}
+  .rz-titulo{font-size:17px; font-weight:600; color:var(--ink);}
+  .rz-chips{display:flex; gap:6px; flex-wrap:wrap;}
+  #caidas-root button.rz-chip{font-size:12.5px; font-weight:500; padding:6px 12px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--ink-soft);}
+  #caidas-root button.rz-chip.activo{background:var(--ink); color:var(--bg); border-color:transparent; font-weight:600;}
+  .rz-cards{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:18px;}
+  @media (max-width:700px){ .rz-cards{grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;} .rz-card{padding:10px;} .rz-n{font-size:19px;} .rz-card .rz-s{font-size:10.5px; line-height:1.3;} .rz-card .rz-s:last-child{display:none;} }
+  .rz-card{background:var(--row-alt-bg); border:1px solid var(--line); border-radius:12px; padding:14px 16px;}
+  .rz-t{display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--sub);}
+  .rz-t i{width:8px; height:8px; border-radius:50%; display:inline-block;}
+  .rz-n{font-size:26px; font-weight:700; color:var(--ink); margin:4px 0 0; font-variant-numeric:tabular-nums;}
+  .rz-s{font-size:12px; color:var(--sub);}
+  .rz-bar{height:6px; border-radius:3px; background:var(--track-bg); overflow:hidden; margin-top:10px;}
+  .rz-bar i{display:block; height:100%; border-radius:3px;}
   .ts-bento.mitad{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
   @media (max-width:1100px){ .ts-bento.mitad{grid-template-columns:minmax(0,1fr);} }
   .mc-cuando{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:22px;}
@@ -1973,9 +1987,22 @@ auth.onAuthStateChanged(async function(user){
   }
   function gruposNavegacion(){
     const todas = new Set(INTERNET_TABS.concat(SOPORTE_IT_TABS, TABS).map(t=>t.id));
-    return GRUPOS_NAV.map(g=>({ ...g, items: g.tabs().filter(id=>todas.has(id) && tabPermitida(id)).map(id=>({id, label:etiquetaPestana(id)})) }))
-      .filter(g=>g.items.length);
+    const idsReem = PESTANAS_REEMPLAZOS.map(p=>p.id);
+    return GRUPOS_NAV.map(g=>{
+      const ids = g.tabs().filter(id=>todas.has(id) && tabPermitida(id));
+      const items = [];
+      ids.forEach(id=>{
+        if(idsReem.includes(id)){
+          // Las 6 pestañas de reemplazos son UNA sola entrada del menú (rediseño dic. 2026); adentro se cambia de equipo con botones.
+          if(!items.some(it=>it.id==='reemplazo_laptop')) items.push({id:'reemplazo_laptop', label:'Reemplazos', grupo:idsReem});
+          return;
+        }
+        items.push({id, label:etiquetaPestana(id)});
+      });
+      return { ...g, items };
+    }).filter(g=>g.items.length);
   }
+  function itemNavActivo(it){ return it.id===tab || (it.grupo && it.grupo.includes(tab)); }
   // Íconos de línea (trazos tipo Tabler, dibujados aquí para no cargar otra fuente/CDN y no tocar la CSP).
   const ICONOS_NAV = {
     estatus_servicio:'<path d="M3 12h4l3 8 4-16 3 8h4"/>',
@@ -3954,19 +3981,19 @@ auth.onAuthStateChanged(async function(user){
     const app = document.getElementById('caidas-root');
     app.className = canEdit ? 'is-admin' : '';
     const gruposNav = gruposNavegacion();
-    const grupoActivo = gruposNav.find(g=>g.items.some(it=>it.id===tab)) || gruposNav[0];
+    const grupoActivo = gruposNav.find(g=>g.items.some(it=>itemNavActivo(it))) || gruposNav[0];
     app.innerHTML = `
       <div class="shell">
         <nav class="sidenav" aria-label="Apartados del dashboard">
           ${gruposNav.map(g=>`
             <div class="sn-grupo">${g.label}</div>
-            ${g.items.map(it=>`<div class="sn-item ${it.id===tab?'activo':''}" data-tab="${it.id}" role="link" tabindex="0" title="${it.label}">${iconoNav(it.id)}<span>${it.label}</span></div>`).join('')}
+            ${g.items.map(it=>`<div class="sn-item ${itemNavActivo(it)?'activo':''}" data-tab="${it.id}" role="link" tabindex="0" title="${it.label}">${iconoNav(it.id)}<span>${it.label}</span></div>`).join('')}
           `).join('')}
         </nav>
         <div class="shell-main">
           <div class="sticky-subnav">
             <div class="status-line"><span class="dot"></span> Última actualización: ${fmtFecha(state.updated_at)}</div>
-            ${grupoActivo && grupoActivo.items.length > 1 ? `<div class="chips-grupo">${grupoActivo.items.map(it=>`<div class="chip-nav ${it.id===tab?'activo':''}" data-tab="${it.id}">${it.label}</div>`).join('')}</div>` : ''}
+            ${grupoActivo && grupoActivo.items.length > 1 ? `<div class="chips-grupo">${grupoActivo.items.map(it=>`<div class="chip-nav ${itemNavActivo(it)?'activo':''}" data-tab="${it.id}">${it.label}</div>`).join('')}</div>` : ''}
           </div>
       ${carruselActivo ? `<div style="position:fixed; bottom:14px; right:14px; z-index:30; display:flex; align-items:center; gap:8px; font-size:11px; color:var(--tp); font-weight:600; background:var(--card-bg); padding:6px 10px; border-radius:20px; box-shadow:0 2px 8px rgba(0,0,0,.12); opacity:.55; transition:opacity .15s;" onmouseover="this.style.opacity=1;" onmouseout="this.style.opacity=.55;"><span style="width:6px;height:6px;border-radius:50%;background:var(--tp);display:inline-block;"></span>Modo pantalla · Esc o <button id="btnDetenerCarrusel" style="padding:2px 8px; font-size:10.5px;">Detener</button></div>` : ''}
           <div id="tabContent"></div>
@@ -3999,7 +4026,7 @@ auth.onAuthStateChanged(async function(user){
       el.onclick = () => {
         const g = gruposNav.find(x=>x.id===el.dataset.grupo);
         if(!g || !g.items.length) return;
-        if(g.items.some(it=>it.id===tab)) return;
+        if(g.items.some(it=>itemNavActivo(it))) return;
         irAPestana(g.items[0].id);
         window.scrollTo(0,0);
       };
@@ -4033,12 +4060,7 @@ auth.onAuthStateChanged(async function(user){
     if(tab==='migracion_win11') return renderMigracionWin11(c);
     if(tab==='pdv_region') return renderPdvRegion(c);
     if(tab==='envios_recolecciones') return renderEnviosRecolecciones(c);
-    if(tab==='resumen_reemplazos') return renderResumenReemplazos(c);
-    if(tab==='reemplazo_laptop') return renderReemplazoLaptop(c);
-    if(tab==='reemplazo_cpu') return renderReemplazoCpu(c);
-    if(tab==='reemplazo_disco') return renderReemplazoDisco(c);
-    if(tab==='biometricos') return renderBiometricos(c);
-    if(tab==='pin_pad') return renderPinPad(c);
+    if(PESTANAS_REEMPLAZOS.some(p=>p.id===tab)) return renderSeccionReemplazos(c);
     if(tab==='hub') return renderHub(c);
     if(tab==='guardias') return renderGuardias(c);
     if(tab==='checador') return renderChecador(c);
@@ -4254,6 +4276,47 @@ auth.onAuthStateChanged(async function(user){
   // ---------- 2. Resumen de Reemplazos ----------
   // Editable exclusivamente por amartinez/asanchez (canEditResumenReemplazos) — el resto de usuarios
   // (incluido el admin general) lo ve en modo solo lectura, sin botón de editar ni historial.
+  // ===== Reemplazos en una sola sección (rediseño dic. 2026, mockup aprobado) =====
+  // Encabezado común: 3 tarjetas de resumen (CPU, Laptop, Disco; del Resumen de Reemplazos) + botones por equipo.
+  // Debajo se pinta la pestaña de siempre del equipo elegido (misma carga de Excel, mismos cálculos).
+  const PESTANAS_REEMPLAZOS = [
+    {id:'reemplazo_laptop', label:'Laptop'}, {id:'reemplazo_cpu', label:'CPU'}, {id:'reemplazo_disco', label:'Disco duro'},
+    {id:'biometricos', label:'Biométricos'}, {id:'pin_pad', label:'Pin pad'}, {id:'resumen_reemplazos', label:'Resumen semanal'}
+  ];
+  function renderSeccionReemplazos(c){
+    const d = state.resumen_reemplazos || {};
+    const fmtN = n => Number(n||0).toLocaleString('es-MX');
+    const tarjeta = (titulo, color, num, sub, pct, pie) => `
+      <div class="rz-card">
+        <div class="rz-t"><i style="background:${color}"></i>${titulo}</div>
+        <div class="rz-n">${num}</div>
+        <div class="rz-s">${sub}</div>
+        <div class="rz-bar"><i style="width:${Math.max(0,Math.min(100,Number(pct)||0))}%; background:${color};"></i></div>
+        <div class="rz-s" style="margin-top:6px;">${pie}</div>
+      </div>`;
+    const semana = k => d[k] ? ` · semana: ${fmtN(d[k].reemplazosSemanaAct)}` : '';
+    const cabecera = tab==='resumen_reemplazos' ? '' : `
+      <div class="rz-cards">
+        ${d.cpu ? tarjeta('CPU','#C62828', fmtN(d.cpu.reemplazos2026), `de ${fmtN(d.cpu.inventario)} en inventario`, d.cpu.pctInventario, `${d.cpu.pctInventario}% del parque${semana('cpu')}`) : ''}
+        ${d.laptop ? tarjeta('Laptop','#1A56DB', fmtN(d.laptop.reemplazos2026), `de ${fmtN(d.laptop.inventario)} en inventario`, d.laptop.pctInventario, `${d.laptop.pctInventario}% del parque${semana('laptop')}`) : ''}
+        ${d.disco ? tarjeta('Disco duro','#5D4037', fmtN(d.disco.reemplazos2026), `${fmtN(d.disco.promedioMensual)} al mes en promedio`, d.disco.pctTotal, `${d.disco.pctTotal}% del total${semana('disco')}`) : ''}
+      </div>`;
+    c.innerHTML = `
+      <div class="rz-top">
+        <div class="rz-titulo">Reemplazos ${state.anio}</div>
+        <div class="rz-chips">${PESTANAS_REEMPLAZOS.filter(p=>tabPermitida(p.id)).map(p=>`<button type="button" class="rz-chip ${p.id===tab?'activo':''}" data-rz="${p.id}">${p.label}</button>`).join('')}</div>
+      </div>
+      ${cabecera}
+      <div id="rzCuerpo"></div>`;
+    c.querySelectorAll('[data-rz]').forEach(b=> b.onclick = ()=>{ tab = b.dataset.rz; editing = false; editingResumenReemplazos = false; render(); });
+    const cuerpo = document.getElementById('rzCuerpo');
+    if(tab==='resumen_reemplazos') return renderResumenReemplazos(cuerpo);
+    if(tab==='reemplazo_laptop') return renderReemplazoLaptop(cuerpo);
+    if(tab==='reemplazo_cpu') return renderReemplazoCpu(cuerpo);
+    if(tab==='reemplazo_disco') return renderReemplazoDisco(cuerpo);
+    if(tab==='biometricos') return renderBiometricos(cuerpo);
+    if(tab==='pin_pad') return renderPinPad(cuerpo);
+  }
   function renderResumenReemplazos(c){
     const d = state.resumen_reemplazos;
     const puedeEditar = canEditResumenReemplazos();
