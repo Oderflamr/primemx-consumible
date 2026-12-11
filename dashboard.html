@@ -807,6 +807,15 @@ main{flex:1;padding:20px 32px;width:100%;}
   .ex-mbar{height:8px; border-radius:4px; background:var(--track-bg); overflow:hidden;}
   .ex-mbar i{display:block; height:100%; background:#16A34A; border-radius:4px;}
   .ex-mes b{text-align:right; color:var(--ink); font-variant-numeric:tabular-nums;}
+  .ph{margin-bottom:16px;}
+  .ph-t{font-size:13px; font-weight:600; color:var(--ink); margin-bottom:8px;}
+  .ph-items{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px;}
+  .ph-item{display:flex; align-items:center; gap:10px; background:var(--card-bg); border:1px solid var(--line); border-radius:12px; padding:11px 14px; font-size:13px; color:var(--ink-soft);}
+  .ph-item[data-ph]{cursor:pointer;} .ph-item[data-ph]:hover{border-color:var(--sub);}
+  .ph-item i{width:8px; height:8px; border-radius:50%; flex:none;}
+  .ph-item b{font-size:18px; color:var(--ink); font-variant-numeric:tabular-nums;}
+  .ph-item span{flex:1; min-width:0;}
+  .ph-item em{font-style:normal; color:var(--sub); font-size:18px;}
   .ts-bento.mitad{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
   @media (max-width:1100px){ .ts-bento.mitad{grid-template-columns:minmax(0,1fr);} }
   .mc-cuando{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:22px;}
@@ -2728,6 +2737,57 @@ auth.onAuthStateChanged(async function(user){
     document.getElementById('esvModalCloseBtn').onclick = ()=>{ esvModalTienda=null; renderEsvModal(); };
   }
 
+  // ===== "Pendientes de hoy" (rediseño dic. 2026, mockup aprobado): arriba de Estatus de Servicio (la pestaña de inicio).
+  // Junta 3 datos que el dashboard ya tiene: tiendas caídas (Directorio), tickets de consumibles abiertos en InvGate
+  // (validacion_consumibles/pendientes, el mismo documento que lee "Ver pendientes" de Consumibles) y el estado de
+  // Servidores AWS. Cada usuario solo ve lo que ya podía ver (Mesa de control no lee consumibles ni AWS). No sale en modo pantalla.
+  let pendHoy = { consTs:0, cons:null };
+  function cargarConsumiblesPendHoy(){
+    if(esUsuarioSoloMesa() || Date.now() - pendHoy.consTs < 5*60000) return;
+    pendHoy.consTs = Date.now();
+    db.collection('validacion_consumibles').doc('pendientes').get().then(s => {
+      pendHoy.cons = s.exists ? (s.data().tickets || []).length : 0;
+      if(tab === 'estatus_servicio') renderTab();
+    }).catch(err => { console.error('No se pudo leer pendientes de Consumibles', err); });
+  }
+  function pendientesHoyHtml(totalCaidas){
+    if(carruselActivo) return '';
+    const items = [];
+    const item = (color, num, txt, accion) => `<div class="ph-item"${accion ? ` role="button" tabindex="0" data-ph="${accion}"` : ''}><i style="background:${color}"></i><b>${num}</b><span>${txt}</span>${accion ? '<em>›</em>' : ''}</div>`;
+    items.push(item(totalCaidas ? 'var(--warn)' : 'var(--ok)', totalCaidas, totalCaidas === 1 ? 'tienda sin servicio' : 'tiendas sin servicio', totalCaidas ? 'caidas' : ''));
+    if(!esUsuarioSoloMesa()){
+      cargarConsumiblesPendHoy();
+      if(pendHoy.cons !== null) items.push(item(pendHoy.cons ? '#D99A00' : 'var(--ok)', pendHoy.cons, pendHoy.cons === 1 ? 'ticket de consumibles abierto en InvGate' : 'tickets de consumibles abiertos en InvGate', 'consumibles'));
+    }
+    if(tabPermitida('servidores_aws') && !esUsuarioSoloMesa()){
+      suscribirAwsServidores();
+      const d = awsSrv.doc;
+      let lista = [];
+      try{ lista = d && d.servidores ? JSON.parse(d.servidores) : []; }catch(e){ lista = []; }
+      if(lista.length){
+        let alarmas = 0, fallas = 0;
+        lista.forEach(s => { AWS_ALARMAS.forEach(([k]) => { if((s.alarmas || {})[k] === 'alarma') alarmas++; }); if(awsEstadoHorario(s, d.recibido) === 'falla') fallas++; });
+        const atrasado = d.ok === false || awsMinutos(d.recibido) > AWS_MIN_ATRASO;
+        const malos = alarmas + fallas;
+        items.push(malos || atrasado
+          ? item('var(--warn)', malos || '!', atrasado && !malos ? 'Servidores AWS sin actualizar' : (malos === 1 ? 'alerta en Servidores AWS' : 'alertas en Servidores AWS'), 'aws')
+          : item('var(--ok)', lista.length, 'servidores AWS en orden', 'aws'));
+      }
+    }
+    return `<div class="ph"><div class="ph-t">Pendientes de hoy</div><div class="ph-items">${items.join('')}</div></div>`;
+  }
+  function conectarPendientesHoy(c){
+    c.querySelectorAll('[data-ph]').forEach(el => {
+      const ir = () => {
+        const a = el.dataset.ph;
+        if(a === 'aws'){ tab = 'servidores_aws'; render(); }
+        else if(a === 'consumibles'){ const l = document.getElementById('link-a-consumibles'); if(l) window.location.href = l.href; }
+        else if(a === 'caidas'){ const g = document.getElementById('esvGrid'); if(g) g.scrollIntoView({ behavior:'smooth', block:'start' }); }
+      };
+      el.onclick = ir;
+      el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); ir(); } };
+    });
+  }
   function renderEstatusServicio(c){
     if(!estatusServicio.cargado && !estatusServicio.cargando && !estatusServicio.error){
       cargarEstatusServicio();
@@ -2767,6 +2827,7 @@ auth.onAuthStateChanged(async function(user){
     const ordenadas = [...caidas, ...enLineaPagina];
 
     c.innerHTML = `
+      ${pendientesHoyHtml(totalCaidas)}
       <div class="noc-wrap">
         <div class="noc-head">
           <div class="noc-title"><span class="noc-live"></span> Estatus de Servicio — En vivo</div>
@@ -2818,6 +2879,7 @@ auth.onAuthStateChanged(async function(user){
       esvModalTienda = card.dataset.esvId;
       renderEsvModal();
     });
+    conectarPendientesHoy(c);
     document.getElementById('btnModoPantalla').onclick = toggleCarrusel;
     renderEsvModal();
   }
@@ -10963,12 +11025,12 @@ auth.onAuthStateChanged(async function(user){
     if(awsSrv.unsub) return;
     awsSrv.unsub = db.collection(AWS_COLECCION).doc('actual').onSnapshot(snap => {
       awsSrv = { ...awsSrv, cargado:true, error:null, doc: snap.exists ? snap.data() : null };
-      if(tab === 'servidores_aws') renderTab();
+      if(tab === 'servidores_aws' || tab === 'estatus_servicio') renderTab();
     }, err => {
       console.error('No se pudo leer Servidores AWS', err);
       // unsub con una función vacía (no null) para que no se reintente en bucle al volver a pintar
       awsSrv = { ...awsSrv, unsub:() => {}, cargado:true, error:'No se pudo leer el estado de los servidores. Recarga la página.' };
-      if(tab === 'servidores_aws') renderTab();
+      if(tab === 'servidores_aws' || tab === 'estatus_servicio') renderTab();
     });
   }
   const awsColorUso = v => v >= AWS_USO_ALERTA ? 'var(--warn)' : v >= AWS_USO_AVISO ? '#D99A00' : 'var(--ok)';
