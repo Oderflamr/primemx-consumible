@@ -4027,6 +4027,9 @@ auth.onAuthStateChanged(async function(user){
     const btnDetenerCarrusel = document.getElementById('btnDetenerCarrusel');
     if(btnDetenerCarrusel) btnDetenerCarrusel.onclick = detenerCarrusel;
     const irAPestana = (id) => { tab = id; editing = false; editingCierre = false; editingResumenReemplazos = false; internetMenuAbierto = false; soporteMenuAbierto = false; render(); };
+    // En celular, el chip activo se recorre a la vista (si no, las pestañas del final quedan cortadas en la orilla).
+    (function(){ const ch = document.querySelector('.chip-nav.activo'), cont = ch && ch.parentElement;
+      if(cont && cont.scrollWidth > cont.clientWidth) cont.scrollLeft = Math.max(0, ch.offsetLeft - cont.offsetLeft - (cont.clientWidth - ch.offsetWidth)/2); })();
     document.querySelectorAll('.sn-item[data-tab], .chip-nav[data-tab]').forEach(el=>{
       el.onclick = () => irAPestana(el.dataset.tab);
       el.onkeydown = (e) => { if(e.key==='Enter' || e.key===' '){ e.preventDefault(); irAPestana(el.dataset.tab); } };
@@ -10976,7 +10979,10 @@ auth.onAuthStateChanged(async function(user){
       const txt = e === 'ok' ? 'OK' : e === 'alarma' ? 'EN ALARMA' : e === 'sin_datos' ? 'sin datos' : 'no existe en AWS';
       return `<b class="aws-al aws-al-${cls}" title="${n}: ${txt}">${k.toUpperCase()}</b>`;
     }).join('');
-    const nombre = `<div class="aws-nom">${escEsv(s.nombre)}<small>${escEsv(s.so)}${s.horario ? ' · ' + escEsv(awsHorarioTxt(s.horario)) : ''}${eh === 'fuera_horario' ? ' · <span style="color:#D99A00; font-weight:700;">encendido fuera de horario</span>' : ''}</small></div>`;
+    const enAl = AWS_ALARMAS.some(([k]) => (s.alarmas || {})[k] === 'alarma');
+    const usoMax = Math.max(Number(s.mem)||0, ...((s.discos||[]).map(x=>Number(x.u)||0)));
+    const colorPunto = (enAl || eh === 'falla') ? 'var(--warn)' : noEnc ? 'var(--sub)' : (eh === 'fuera_horario' || usoMax >= AWS_USO_AVISO) ? '#D99A00' : 'var(--ok)';
+    const nombre = `<div class="aws-nom"><span class="aws-punto" style="background:${colorPunto};"></span>${escEsv(s.nombre)}<small>${escEsv(s.so)}${s.horario ? ' · ' + escEsv(awsHorarioTxt(s.horario)) : ''}${eh === 'fuera_horario' ? ' · <span style="color:#D99A00; font-weight:700;">encendido fuera de horario</span>' : ''}</small></div>`;
     if(noEnc){
       return `<div class="aws-fila">${nombre}
         <div class="aws-c aws-apagado" style="grid-column:2 / 6;">${
@@ -11049,7 +11055,18 @@ auth.onAuthStateChanged(async function(user){
         .aws-cab{font-size:12px; color:var(--sub); background:var(--row-alt-bg); padding-top:9px; padding-bottom:9px;}
         .aws-c{min-width:0;}
         .aws-nom{font-weight:700; line-height:1.25;}
-        .aws-nom small{display:block; font-weight:400; font-size:11px; color:var(--sub);}
+        .aws-nom small{display:block; font-weight:400; font-size:11px; color:var(--sub); padding-left:16px;}
+        .aws-nom{font-weight:600 !important;}
+        .aws-punto{display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; vertical-align:1px;}
+        .aws-cont{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px;}
+        .aws-cont > div{background:var(--row-alt-bg); border:1px solid var(--line); border-radius:12px; padding:12px 14px;}
+        .aws-cont .t{font-size:12.5px; color:var(--sub); display:flex; align-items:center; gap:7px;}
+        .aws-cont .t i{width:8px; height:8px; border-radius:50%; display:inline-block;}
+        .aws-cont .n{font-size:26px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; margin-top:2px;}
+        .aws-cont .s{font-size:11.5px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+        .aws-top{display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;}
+        .aws-top .t2{font-size:12.5px; color:var(--sub);}
+        .aws-tabla{border-radius:12px !important;}
         .aws-num{font-variant-numeric:tabular-nums; font-weight:600;}
         .aws-barra{height:6px; border-radius:3px; background:var(--track-bg); margin-top:5px; overflow:hidden;}
         .aws-barra i{display:block; height:100%; border-radius:3px;}
@@ -11064,6 +11081,7 @@ auth.onAuthStateChanged(async function(user){
         .aws-pill-mal{background:var(--warn); color:#fff; border-color:var(--warn);}
         @media (max-width:900px){
           .aws-cab{display:none;}
+          .aws-cont{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;}
           .aws-fila{grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px;}
           .aws-fila > .aws-nom{grid-column:1 / -1;}
           .aws-apagado{grid-column:1 / -1 !important;}
@@ -11072,13 +11090,15 @@ auth.onAuthStateChanged(async function(user){
       </style>
       <div class="title">Servidores AWS</div>
       <div id="awsRaiz" class="oculto-en-carrusel" style="height:2px;"></div>
-      <div class="cards cards-3">
-        <div class="card"><div class="head" style="--card-acc:${'#0C8599'}">Servidores con datos</div><div class="body"><div class="big">${conDatos.length} de ${lista.length}</div>
-          <div class="lbl">${sinLectura.length ? sinLectura.map(s => `${escEsv(s.nombre)}: ${awsEtqSinLectura(s, estadoH[s.id])}`).join(' · ') : 'Todos reportando'}</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${enAlarma.length ? '#C00000' : '#1E8E5A'}">Alarmas en ALARM</div><div class="body"><div class="big">${enAlarma.length}</div>
-          <div class="lbl">${enAlarma.length ? enAlarma.map(escEsv).join(' · ') : 'Ninguna alarma activa'}</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#212121'}">Última lectura</div><div class="body"><div class="big">${fmtHora(d.recibido)}</div>
-          <div class="lbl"><span class="aws-badge">${awsBadgeVivo(d.recibido)}</span> <span class="aws-hace">${textoHaceRedcorp(d.recibido)}</span></div></div></div>
+      <div class="aws-top">
+        <span class="t2">${lista.length} servidores · última lectura ${fmtHora(d.recibido)} · <span class="aws-hace">${textoHaceRedcorp(d.recibido)}</span></span>
+        <span class="aws-badge">${awsBadgeVivo(d.recibido)}</span>
+      </div>
+      <div class="aws-cont">
+        <div><div class="t"><i style="background:var(--ok)"></i>Operando</div><div class="n">${conDatos.length}</div><div class="s">${conDatos.length === lista.length ? 'todos reportando' : 'con lecturas de CloudWatch'}</div></div>
+        <div><div class="t"><i style="background:var(--warn)"></i>En alarma</div><div class="n">${enAlarma.length}</div><div class="s" title="${escEsv(enAlarma.join(' · '))}">${enAlarma.length ? enAlarma.map(escEsv).join(' · ') : 'ninguna alarma activa'}</div></div>
+        <div><div class="t"><i style="background:var(--sub)"></i>Apagados por horario</div><div class="n">${lista.filter(s => estadoH[s.id] === 'por_horario').length}</div><div class="s">se encienden solos</div></div>
+        <div><div class="t"><i style="background:#D99A00"></i>Sin lectura o fuera de horario</div><div class="n">${lista.filter(s => estadoH[s.id] !== 'por_horario' && (sinLectura.includes(s) || estadoH[s.id])).length}</div><div class="s" title="${escEsv(sinLectura.filter(s => estadoH[s.id] !== 'por_horario').map(s => s.nombre + ': ' + awsEtqSinLectura(s, estadoH[s.id])).join(' · '))}">${sinLectura.filter(s => estadoH[s.id] !== 'por_horario').map(s => escEsv(s.nombre) + ': ' + awsEtqSinLectura(s, estadoH[s.id])).join(' · ') || 'todo en orden'}</div></div>
       </div>
       ${aviso ? `<div class="panel" style="margin-bottom:16px; background:var(--warn-soft); border-color:var(--warn);">${aviso}</div>` : ''}
       <div class="aws-tabla">
