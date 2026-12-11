@@ -782,6 +782,15 @@ main{flex:1;padding:20px 32px;width:100%;}
   .rz-s{font-size:12px; color:var(--sub);}
   .rz-bar{height:6px; border-radius:3px; background:var(--track-bg); overflow:hidden; margin-top:10px;}
   .rz-bar i{display:block; height:100%; border-radius:3px;}
+  .bi-catrow{padding:7px 0;}
+  .bi-catnom{display:flex; justify-content:space-between; gap:8px; font-size:12.5px; color:var(--ink); margin-bottom:5px;}
+  .bi-catnom span:last-child{font-variant-numeric:tabular-nums; font-weight:600;} .bi-catnom small{color:var(--sub); font-weight:400;}
+  .bi-catnom .neg{color:#C62828;}
+  .bi-cattrack{position:relative; height:8px; border-radius:4px; background:var(--track-bg);}
+  .bi-cattrack i{display:block; height:100%; border-radius:4px;}
+  .bi-cattrack b{position:absolute; top:-3px; width:2px; height:14px; background:var(--ink); border-radius:1px; transform:translateX(-1px);}
+  .bi-graf2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px;}
+  @media (max-width:900px){ .bi-graf2{grid-template-columns:minmax(0,1fr) !important;} }
   .ts-bento.mitad{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
   @media (max-width:1100px){ .ts-bento.mitad{grid-template-columns:minmax(0,1fr);} }
   .mc-cuando{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:22px;}
@@ -9300,6 +9309,47 @@ auth.onAuthStateChanged(async function(user){
     const mesActualIdxBI = anio === 2027
       ? (hoyBI.getFullYear() < 2027 ? -1 : (hoyBI.getFullYear() === 2027 ? hoyBI.getMonth() : 11))
       : Math.max(idxMes(state.periodo_actual), mesCalendario2026);
+    // ===== Rediseño (dic. 2026, mockup aprobado): indicadores + "por categoría". Solo lectura de los mismos datos.
+    // "Ejercido a la fecha" = solo montos REALES capturados hasta el mes actual (sin proyección).
+    let ultimoMesReal = -1;
+    d.valoresPorVendor.forEach(vals=> vals.forEach((o,i)=>{ if(o.esReal && i<=Math.max(mesActualIdxBI,0) && i>ultimoMesReal) ultimoMesReal = i; }));
+    const mesesTranscurridos = ultimoMesReal + 1;
+    const ejercidoFecha = d.valoresPorVendor.reduce((s,vals)=> s + vals.slice(0, mesesTranscurridos).reduce((a,o)=> a + (o.esReal ? o.valor : 0), 0), 0);
+    const presupFecha = d.monthlyBudget * mesesTranscurridos;
+    const pctEjFecha = presupFecha ? Math.round(ejercidoFecha*1000/presupFecha)/10 : 0;
+    const catsBI = {};
+    data.opex.forEach((v,vi)=>{
+      const k = v.categoria || 'Sin categoría';
+      catsBI[k] = catsBI[k] || {cat:k, real:0, presup:0};
+      catsBI[k].real += d.valoresPorVendor[vi].slice(0, mesesTranscurridos).reduce((a,o)=> a + (o.esReal ? o.valor : 0), 0);
+      catsBI[k].presup += Number(v.presupuesto_mes||0) * mesesTranscurridos;
+    });
+    const listaCatsBI = Object.values(catsBI).filter(x=>x.presup>0 || x.real>0).sort((a,b)=>b.presup-a.presup);
+    const maxCatBI = Math.max(1, ...listaCatsBI.map(x=>Math.max(x.presup, x.real)));
+    const nombreMesBI = i => (MESES[i]||'').slice(0,3);
+    const kpisBI = `
+      <div class="ts-kpis">
+        <div class="ts-kpi"><div class="t">Presupuesto anual OPEX ${anio}</div><div class="n">${moneyIT(d.opexAnnualBudget)}</div><div class="d">${moneyIT(d.monthlyBudget)} al mes</div></div>
+        <div class="ts-kpi"><div class="t">Ejercido${mesesTranscurridos ? ' Ene–'+nombreMesBI(ultimoMesReal) : ''}</div><div class="n">${moneyIT(ejercidoFecha)}</div><div class="d ${mesesTranscurridos ? (ejercidoFecha<=presupFecha?'baja':'sube') : ''}">${mesesTranscurridos ? pctEjFecha+'% de lo presupuestado a la fecha' : 'sin gasto capturado todavía'}</div></div>
+        <div class="ts-kpi"><div class="t">Proyección de cierre</div><div class="n">${moneyIT(d.opexAnnualProjected)}</div><div class="d ${d.ahorroProyectado>=0?'baja':'sube'}">${d.ahorroProyectado>=0?'Ahorro':'Sobre-ejercicio'} de ${moneyIT(Math.abs(d.ahorroProyectado))} (${fmtPct(Math.abs(d.ahorroProyectado), denBI)})</div></div>
+        <div class="ts-kpi"><div class="t">CAPEX ejecutado</div><div class="n">${moneyIT(d.capexEjecutado)}</div><div class="d">de ${moneyIT(d.capexBudget)} · pendiente ${moneyIT(d.capexPendiente)}</div></div>
+      </div>
+      <div class="ts-bento">
+        <div class="panel">
+          <h3>Gasto mensual vs. presupuesto</h3>
+          <div style="height:250px; position:relative;"><canvas id="chartBudgetItTrend"></canvas></div>
+        </div>
+        <div class="panel">
+          <h3>Por categoría${mesesTranscurridos ? ' · Ene–'+nombreMesBI(ultimoMesReal) : ''}</h3>
+          ${listaCatsBI.length && mesesTranscurridos ? listaCatsBI.map(x=>{
+            const sobre = x.real > x.presup;
+            return `<div class="bi-catrow">
+              <div class="bi-catnom"><span>${escEsv(x.cat)}</span><span class="${sobre?'neg':''}">${moneyIT(x.real)} <small>/ ${moneyIT(x.presup)}</small></span></div>
+              <div class="bi-cattrack"><i style="width:${Math.round(Math.min(x.real,maxCatBI)*100/maxCatBI)}%; background:${sobre?'#E24B4A':'#0C8599'};"></i><b style="left:${Math.round(x.presup*100/maxCatBI)}%;"></b></div>
+            </div>`; }).join('') + `<div class="foot" style="margin-top:10px; display:block;">Barra: ejercido · línea: presupuesto a la fecha. En rojo, las que van arriba.</div>`
+          : `<div class="placeholder"><p>Aparece en cuanto haya gasto real capturado${anio===2027 ? ' de 2027' : ''}.</p></div>`}
+        </div>
+      </div>`;
 
     c.innerHTML = `
       <div class="title">Budget IT</div>
@@ -9314,18 +9364,7 @@ auth.onAuthStateChanged(async function(user){
           : `<button id="btnExcelBI" title="Descarga Proveedor, Categoría, Moneda y Presup./mes de ${anio}">⬇ Descargar Excel</button>${puedeEditar ? `<button id="btnEditBI">${anio===2027 ? 'Editar presupuesto 2027' : 'Editar Jul–Dic'}</button>` : ''}`}</div>
       </div>
 
-      <div class="cards cards-5">
-        <div class="card"><div class="head" style="--card-acc:${'#0C8599'}">Presupuesto anual OPEX</div>
-          <div class="body"><div class="big" style="font-size:20px;">${moneyIT(d.opexAnnualBudget)}</div><div class="lbl">${moneyIT(d.monthlyBudget)}/mes</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#0C8599'}">Ejercido Ene–Jun</div>
-          <div class="body"><div class="big" style="font-size:20px;">${moneyIT(d.janJunActual)}</div><div class="lbl"><span class="status-badge estable">${moneyIT(d.ahorroJanJun)} de ahorro</span></div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#0C8599'}">Proyección anual OPEX</div>
-          <div class="body"><div class="big" style="font-size:20px;">${moneyIT(d.opexAnnualProjected)}</div><div class="lbl"><span class="status-badge ${d.ahorroProyectado>=0?'estable':'critica'}">${d.ahorroProyectado>=0?'Ahorro':'Sobre-ejercicio'} ${fmtPct(Math.abs(d.ahorroProyectado), d.opexAnnualBudget)}</span></div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#0C8599'}">CAPEX ejecutado</div>
-          <div class="body"><div class="big" style="font-size:20px;">${moneyIT(d.capexEjecutado)}</div><div class="lbl">${fmtPct(d.capexEjecutado, d.capexBudget)} del presupuesto CAPEX</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#0C8599'}">CAPEX pendiente</div>
-          <div class="body"><div class="big" style="font-size:20px;">${moneyIT(d.capexPendiente)}</div><div class="lbl"><span class="status-badge ${d.capexPendiente>0?'alerta':'estable'}">de ${moneyIT(d.capexBudget)}</span></div></div></div>
-      </div>
+      ${kpisBI}
 
       <div class="panel">
         <h3>Presupuesto vs. ejercido — OPEX mensual${anio===2026 ? ' (Ene–Jun congelado)' : ' ' + anio}</h3>
@@ -9430,7 +9469,7 @@ auth.onAuthStateChanged(async function(user){
 
       <div class="panel">
         <h3>CAPEX ${anio} — ejecución de proyectos</h3>
-        <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:16px;">
+        <div class="bi-graf2" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);">
           <div style="overflow-x:auto;"><table>
             <thead><tr><th></th><th style="text-align:left;">Proyecto</th><th>Presupuesto</th><th>Ejecutado</th><th>Pendiente</th><th>Mes estimado</th></tr></thead>
             <tbody>${data.capex.map((cx,ci)=>{
@@ -9477,11 +9516,8 @@ auth.onAuthStateChanged(async function(user){
       </div>
 
       <div class="panel">
-        <h3>Gráficas</h3>
-        <div style="display:grid; grid-template-columns:1fr; gap:16px; margin-bottom:16px;">
-          <div><canvas id="chartBudgetItTrend"></canvas></div>
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+        <h3>Más gráficas</h3>
+        <div class="bi-graf2">
           <div><canvas id="chartBudgetItCat"></canvas></div>
           <div>
             <div class="bi-bullet-wrap">
@@ -9662,10 +9698,10 @@ auth.onAuthStateChanged(async function(user){
     charts.budgetItTrend = new Chart(document.getElementById('chartBudgetItTrend'), {
       data:{ labels: MESES_CORTOS_BI,
         datasets:[
-          {type:'bar', label:'Ejercido', data:d.monthlyActual, backgroundColor: d.monthlyActual.map((v,i)=> i<6 ? '#0C8599' : 'rgba(12,133,153,.55)'), borderRadius:4, maxBarThickness:30},
-          {type:'line', label:'Presupuesto', data:d.budgetSeries, borderColor:'#4B5A6B', borderDash:[5,4], borderWidth:2, pointRadius:0}
+          {type:'bar', label:'Ejercido (claro = proyectado)', data:d.monthlyActual, backgroundColor: d.monthlyActual.map((v,i)=> i<=ultimoMesReal ? '#0C8599' : 'rgba(12,133,153,.35)'), maxBarThickness:30},
+          {type:'line', label:'Presupuesto', data:d.budgetSeries, borderColor: tsEstiloGrafica().sub, borderDash:[5,4], borderWidth:2, pointRadius:0}
         ]},
-      options:{plugins:{legend:{position:'bottom'}}, scales:{y:{ticks:{callback:(v)=>'$'+(v/1e6).toFixed(1)+'M'}}}}
+      options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top', align:'end', labels:{color:tsEstiloGrafica().sub}}}, scales:{x:{grid:{display:false}}, y:{beginAtZero:true, grid:{color:tsEstiloGrafica().grid}, ticks:{maxTicksLimit:5, callback:(v)=>'$'+(v/1e6).toFixed(1)+'M'}}}}
     });
     if(charts.budgetItCat) charts.budgetItCat.destroy();
     charts.budgetItCat = new Chart(document.getElementById('chartBudgetItCat'), {
