@@ -765,6 +765,16 @@ main{flex:1;padding:20px 32px;width:100%;}
     .ts-kpi .n, .card .big{font-size:22px;}
   }
   main.carrusel-zoom .shell{grid-template-columns:minmax(0,1fr);}
+  .mc-leyenda{display:flex; flex-direction:column; gap:6px; margin-top:12px; font-size:12.5px; color:var(--sub);}
+  .mc-leyenda span{display:flex; align-items:center; gap:8px;} .mc-leyenda b{margin-left:auto; color:var(--ink);}
+  .mc-leyenda i{width:10px; height:10px; border-radius:2px; display:inline-block;}
+  .ts-bento.mitad{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+  @media (max-width:1100px){ .ts-bento.mitad{grid-template-columns:minmax(0,1fr);} }
+  .mc-cuando{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:22px;}
+  @media (max-width:900px){ .mc-cuando{grid-template-columns:minmax(0,1fr);} }
+  .mc-pico{font-size:12.5px; color:var(--sub); margin-bottom:8px;} .mc-pico b{color:var(--ink);}
+  .mc-detalle{border-top:1px solid var(--line); padding:10px 0;} .mc-detalle:first-of-type{border-top:none;}
+  .mc-detalle summary{cursor:pointer; font-size:13px; font-weight:600; color:var(--ink);}
   main.carrusel-zoom .sidenav, main.carrusel-zoom .bottomnav{display:none;}
   /* Estilo plano: sin degradados ni sombras; el color de cada tarjeta queda como un punto junto al título. */
   .card{background:var(--card-bg); box-shadow:none; border-radius:12px;}
@@ -8159,106 +8169,118 @@ auth.onAuthStateChanged(async function(user){
     const agentesCols = Array.from(new Set(catAgenteRows.flatMap(r=>Object.keys(r).filter(k=>k!=='categoria'))))
       .sort((a,b)=> a==='Sin asignar' ? 1 : b==='Sin asignar' ? -1 : a.localeCompare(b));
 
+    // ===== Rediseño (dic. 2026, mockup aprobado): indicadores, gráfica + estado, ranking + categorías,
+    // "cuándo llegan" y el detalle por mes plegado. Mismos datos que antes; nada nuevo se calcula en la
+    // sincronización. El mapa de calor día×hora del mockup NO se usa: InvGate solo guarda día y hora por
+    // separado (cruzarlos exigiría cambiar calcularDatosTickets + redesplegar sincronizarInvGate).
+    const fmtN = n => Number(n||0).toLocaleString('es-MX');
+    const pct = (a,b) => b ? Math.round(a*1000/b)/10 : 0;
+    // Mismo criterio que Tickets Soporte: si el mes de periodo_actual no había terminado en la última carga,
+    // está incompleto (barra clara) y las comparaciones usan el último mes cerrado.
+    const fechaCargaMc = (state.carga && state.carga.fecha) ? new Date(state.carga.fecha) : new Date();
+    const mesEnCursoMc = !(fechaCargaMc >= new Date(Number(state.anio), hasta + 1, 1));
+    const iRefMc = (mesEnCursoMc && hasta > 0) ? hasta - 1 : hasta;
+    const sumaHasta = (arr, i) => (arr||[]).slice(0, i+1).reduce((a,b)=>a+Number(b||0),0);
+    const totalAnterior = mcAnterior ? sumaHasta(mcAnterior, iRefMc) : 0;
+    const varAnual = mcAnterior && totalAnterior ? Math.round((sumaHasta(mesaControl, iRefMc)-totalAnterior)*1000/totalAnterior)/10 : null;
+    const mesUlt = Number(mesaControl[iRefMc]||0);
+    const mesPrev = iRefMc > 0 ? Number(mesaControl[iRefMc-1]||0) : 0;
+    const varMes = mesPrev ? Math.round((mesUlt-mesPrev)*1000/mesPrev)/10 : null;
+    const promedioCerradosMc = Math.round(sumaHasta(mesaControl, iRefMc) / (iRefMc+1));
+    const eMc = tsEstiloGrafica();
+    const deltaHtml = (v, sufijo) => v===null ? '' : `<div class="d ${v>0?'sube':(v<0?'baja':'')}">${v>0?'▲':(v<0?'▼':'')} ${Math.abs(v)}% ${sufijo}</div>`;
+    const maxAgente = agentes.length ? agentes[0].total : 0;
+    const topCats = categorias.slice(0,6);
+    const restoCats = categorias.slice(6).reduce((s,r)=>s+r.total,0);
+    const totalCats = categorias.reduce((s,r)=>s+r.total,0);
+    const maxCat = topCats.length ? Math.max(topCats[0].total, restoCats) : 0;
+    const filaBarra = (nombre, valor, max, color, extra) => `<div class="ts-rank-row" style="grid-template-columns:minmax(0,1fr) 64px ${extra!==undefined?'62px':''};">
+        <div><div class="nom" title="${escEsv(nombre)}">${escEsv(nombre)}</div><div class="ts-bar"><i style="width:${max?Math.max(2,Math.round(valor*100/max)):0}%; background:${color};"></i></div></div>
+        <div class="ts-num">${fmtN(valor)}</div>${extra!==undefined?`<div class="ts-sub">${extra}</div>`:''}</div>`;
+    const tablaMeses = (titulo, filas, col1, conPromedio) => `
+        <details class="mc-detalle" ${carruselActivo ? 'open' : ''}>
+          <summary>${titulo}</summary>
+          <div style="overflow-x:auto; margin-top:10px;"><table>
+            <thead><tr><th style="text-align:left;">${col1}</th>${mesesCortos.map(m=>`<th>${m.slice(0,3)}</th>`).join('')}<th>Total</th>${conPromedio?'<th>Prom. atención</th>':''}</tr></thead>
+            <tbody>${filas.map(r=>`<tr><td style="text-align:left;">${escEsv(r.nombre||r.categoria)}</td>${mesesCortos.map((m,mi)=>`<td>${r.meses[mi]||'-'}</td>`).join('')}<td><b>${r.total}</b></td>${conPromedio?`<td>${r.promedio!==null && r.promedio!==undefined ? r.promedio+'h' : 's/d'}</td>`:''}</tr>`).join('')}</tbody>
+          </table></div>
+        </details>`;
+
     c.innerHTML = `
       <div class="title">Tickets Mesa de control</div>
-
+      <div class="ts">
       <div class="carrusel-slide activo">
-      <h3>Tickets de Mesa de Control por mes${mcAnterior ? ` — ${state.anio-1} vs ${state.anio}` : ''}</h3>
-      <div class="cards" style="margin-bottom:16px;">
-        <div class="card"><div class="head" style="--card-acc:${COLOR_MESA}">Total Ene-${state.periodo_actual}</div>
-          <div class="body"><div class="big">${totalMesa.toLocaleString('es-MX')}</div><div class="lbl">tickets de Mesa de Control</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${'#DC2626'}">Rechazado / cancelado</div>
-          <div class="body"><div class="big">${rechazadoCancelado.toLocaleString('es-MX')}</div><div class="lbl">no se detallan abajo</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${COLOR_MESA}">Cerrado + abierto</div>
-          <div class="body"><div class="big">${cerradoAbierto.toLocaleString('es-MX')}</div><div class="lbl">esto se detalla abajo</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${COLOR_MESA}">Promedio mensual</div>
-          <div class="body"><div class="big">${promedioMesa.toLocaleString('es-MX')}</div><div class="lbl">tickets por mes</div></div></div>
-      </div>
-      <div class="panel"><div style="height:280px; position:relative;"><canvas id="chartTicketsMC"></canvas></div></div>
-      </div>
-
-      <div class="carrusel-slide">
-      <h3 style="margin-top:24px;">Tickets atendidos por Mesa de Control, por mes</h3>
-      <div class="panel"><div style="overflow-x:auto;"><table>
-        <thead><tr><th style="text-align:left;">Mesa de Control</th>${mesesCortos.map(m=>`<th>${m.slice(0,3)}</th>`).join('')}<th>Total</th><th>Prom. atención</th></tr></thead>
-        <tbody>${agentes.map(a=>`
-          <tr>
-            <td style="text-align:left;">${escEsv(a.nombre)}</td>
-            ${mesesCortos.map((m,mi)=>`<td>${a.meses[mi]||'-'}</td>`).join('')}
-            <td><b>${a.total}</b></td>
-            <td>${a.promedio!==null && a.promedio!==undefined ? a.promedio+'h' : 's/d'}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table></div>
-      </div>
+        <div class="ts-kpis">
+          <div class="ts-kpi"><div class="t">Tickets ${state.anio} · Ene–${state.periodo_actual}</div><div class="n">${fmtN(totalMesa)}</div>${varAnual!==null ? deltaHtml(varAnual, 'vs '+(state.anio-1)+' (mismos meses)') : `<div class="d">${fmtN(promedioCerradosMc)} promedio al mes</div>`}</div>
+          <div class="ts-kpi"><div class="t">${escEsv(MESES[iRefMc]||'')}${mesEnCursoMc ? ' · último mes completo' : ''}</div><div class="n">${fmtN(mesUlt)}</div>${varMes!==null ? deltaHtml(varMes, 'vs mes anterior') : '<div class="d">&nbsp;</div>'}</div>
+          <div class="ts-kpi"><div class="t">Atendidos</div><div class="n">${fmtN(cerradoAbierto)}</div><div class="d">cerrados + abiertos · ${pct(cerradoAbierto,totalMesa)}%</div></div>
+          <div class="ts-kpi"><div class="t">Rechazados o cancelados</div><div class="n">${fmtN(rechazadoCancelado)}</div><div class="d ${rechazadoCancelado?'sube':''}">${pct(rechazadoCancelado,totalMesa)}% del total</div></div>
+        </div>
+        <div class="ts-bento">
+          <div class="panel">
+            <h3>Tickets por mes${mcAnterior ? ` · ${state.anio-1} vs ${state.anio}` : ''}</h3>
+            <div style="height:260px; position:relative;"><canvas id="chartTicketsMC"></canvas></div>
+            ${mesEnCursoMc ? `<div class="foot" style="margin-top:8px; display:block;">${escEsv(state.periodo_actual)} está incompleto en la última carga (barra clara): no entra en las comparaciones.</div>` : ''}
+          </div>
+          <div class="panel">
+            <h3>Estado de los tickets</h3>
+            <div style="height:180px; position:relative;"><canvas id="chartTicketsMCEstado"></canvas></div>
+            <div class="mc-leyenda">
+              <span><i style="background:${COLOR_MESA}"></i>Atendidos <b>${pct(cerradoAbierto,totalMesa)}%</b></span>
+              <span><i style="background:#E24B4A"></i>Rechazados o cancelados <b>${pct(rechazadoCancelado,totalMesa)}%</b></span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="carrusel-slide">
-      <h3 style="margin-top:24px;">Tickets de Mesa de Control por día de la semana</h3>
-      ${totalPorDia===0 ? `
-      <div class="placeholder">
-        <h3>Todavía no hay datos</h3>
-        <p>Se calcula solo al cargar un archivo de tickets desde "Resumen ${state.anio}".</p>
-      </div>` : `
-      <div class="cards cards-2" style="margin-bottom:16px;">
-        <div class="card"><div class="head" style="--card-acc:${COLOR_MESA}">Día con más tickets</div>
-          <div class="body"><div class="big">${DIAS_SEMANA[idxDiaPico]}</div><div class="lbl">${porDiaSemana[idxDiaPico].toLocaleString('es-MX')} tickets creados</div></div></div>
-        <div class="card"><div class="head" style="--card-acc:${COLOR_MESA}">Promedio por día</div>
-          <div class="body"><div class="big">${Math.round(totalPorDia/7).toLocaleString('es-MX')}</div><div class="lbl">tickets · los 7 días</div></div></div>
-      </div>
-      <div class="panel"><canvas id="chartTicketsMCDia"></canvas></div>
-      `}
+        <div class="ts-bento mitad">
+          <div class="panel">
+            <h3>Atendidos por agente · Ene–${state.periodo_actual}</h3>
+            ${agentes.length ? `<div class="ts-rank-row" style="grid-template-columns:minmax(0,1fr) 64px 62px; color:var(--sub); font-size:11px; border-bottom:none; padding-bottom:0;"><div>Agente</div><div style="text-align:right">Tickets</div><div style="text-align:right">Prom.</div></div>` + agentes.map(a=>filaBarra(a.nombre, a.total, maxAgente, COLOR_MESA, a.promedio!==null && a.promedio!==undefined ? a.promedio+'h' : 's/d')).join('') : `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen ${state.anio}".</p></div>`}
+          </div>
+          <div class="panel">
+            <h3>Categorías más atendidas</h3>
+            ${topCats.length ? topCats.map(r=>filaBarra(r.categoria, r.total, maxCat, '#7F77DD', pct(r.total,totalCats)+'%')).join('') + (restoCats ? filaBarra('Otras ('+(categorias.length-6)+')', restoCats, maxCat, '#B4B2A9', pct(restoCats,totalCats)+'%') : '') : `<div class="placeholder"><p>Se calcula al cargar un archivo de tickets desde "Resumen ${state.anio}".</p></div>`}
+          </div>
+        </div>
       </div>
 
       <div class="carrusel-slide">
-      <h3 style="margin-top:24px;">Tickets de Mesa de Control por hora</h3>
-      ${totalPorHora===0 ? `
-      <div class="placeholder">
-        <h3>Todavía no hay datos</h3>
-        <p>Se calcula solo al cargar un archivo de tickets desde "Resumen ${state.anio}".</p>
-      </div>` : `
-      <div class="card" style="max-width:260px; margin-bottom:16px;"><div class="head" style="--card-acc:${COLOR_MESA}">Hora con más tickets</div>
-        <div class="body"><div class="big">${idxHoraPico}:00</div><div class="lbl">${porHoraDia[idxHoraPico].toLocaleString('es-MX')} tickets creados</div></div></div>
-      <div class="panel"><canvas id="chartTicketsMCHora"></canvas></div>
-      `}
+        <div class="panel">
+          <h3>Cuándo llegan los tickets</h3>
+          ${(totalPorDia===0 && totalPorHora===0) ? `<div class="placeholder"><p>Se calcula solo al cargar un archivo de tickets desde "Resumen ${state.anio}".</p></div>` : `
+          <div class="mc-cuando">
+            <div>
+              <div class="mc-pico">Día con más tickets: <b>${DIAS_SEMANA[idxDiaPico]}</b> · ${fmtN(porDiaSemana[idxDiaPico])} · promedio ${fmtN(Math.round(totalPorDia/7))} por día</div>
+              <div style="height:200px; position:relative;"><canvas id="chartTicketsMCDia"></canvas></div>
+            </div>
+            <div>
+              <div class="mc-pico">Hora pico: <b>${idxHoraPico}:00</b> · ${fmtN(porHoraDia[idxHoraPico])} tickets creados</div>
+              <div style="height:200px; position:relative;"><canvas id="chartTicketsMCHora"></canvas></div>
+            </div>
+          </div>`}
+        </div>
       </div>
 
       <div class="carrusel-slide">
-      <h3 style="margin-top:24px;">Detalle de tickets Mesa de Control por categoría</h3>
-      <div class="panel"><div style="overflow-x:auto;"><table>
-        <thead><tr><th style="text-align:left;">Categoría</th>${mesesCortos.map(m=>`<th>${m.slice(0,3)}</th>`).join('')}<th>Total</th></tr></thead>
-        <tbody>${categorias.map(r=>`
-          <tr>
-            <td style="text-align:left;">${escEsv(r.categoria)}</td>
-            ${mesesCortos.map((m,mi)=>`<td>${r.meses[mi]||'-'}</td>`).join('')}
-            <td><b>${r.total}</b></td>
-          </tr>`).join('')}
-        </tbody>
-      </table></div>
-      </div>
-      </div>
-
-      <div class="carrusel-slide">
-      <h3 style="margin-top:24px;">Categoría × Agente de Mesa de Control</h3>
-      <div class="panel"><div style="overflow-x:auto;"><table>
-        <thead><tr><th style="text-align:left;">Categoría</th>${agentesCols.map(a=>`<th>${escEsv(a)}</th>`).join('')}</tr></thead>
-        <tbody>${catAgenteRows.map(r=>`
-          <tr>
-            <td style="text-align:left;">${escEsv(r.categoria)}</td>
-            ${agentesCols.map(a=>{
-              const d = r[a] || {count:0};
-              return `<td>${d.count||'-'}</td>`;
-            }).join('')}
-          </tr>`).join('')}
-          <tr style="border-top:2px solid var(--line);">
-            <td style="text-align:left;"><b>Total</b></td>
-            ${agentesCols.map(a=>{
-              const total = catAgenteRows.reduce((s,r)=> s + ((r[a]&&r[a].count)||0), 0);
-              return `<td><b>${total.toLocaleString('es-MX')}</b></td>`;
-            }).join('')}
-          </tr>
-        </tbody>
-      </table></div>
+        <div class="panel">
+          <h3>Detalle</h3>
+          ${tablaMeses('Tickets atendidos por agente, por mes', agentes, 'Mesa de Control', true)}
+          ${tablaMeses('Tickets por categoría, por mes', categorias, 'Categoría', false)}
+          <details class="mc-detalle" ${carruselActivo ? 'open' : ''}>
+            <summary>Categoría × agente</summary>
+            <div style="overflow-x:auto; margin-top:10px;"><table>
+              <thead><tr><th style="text-align:left;">Categoría</th>${agentesCols.map(a=>`<th>${escEsv(a)}</th>`).join('')}<th>Total</th></tr></thead>
+              <tbody>${catAgenteRows.map(r=>{
+                const tot = agentesCols.reduce((s,a)=> s + ((r[a]&&r[a].count)||0), 0);
+                return `<tr><td style="text-align:left;">${escEsv(r.categoria)}</td>${agentesCols.map(a=>`<td>${(r[a]&&r[a].count)||'-'}</td>`).join('')}<td><b>${fmtN(tot)}</b></td></tr>`;
+              }).join('')}
+                <tr style="border-top:2px solid var(--line);"><td style="text-align:left;"><b>Total</b></td>${agentesCols.map(a=>`<td><b>${fmtN(catAgenteRows.reduce((s,r)=> s + ((r[a]&&r[a].count)||0), 0))}</b></td>`).join('')}<td><b>${fmtN(catAgenteRows.reduce((s,r)=> s + agentesCols.reduce((x,a)=> x + ((r[a]&&r[a].count)||0), 0), 0))}</b></td></tr>
+              </tbody>
+            </table></div>
+          </details>
+        </div>
       </div>
       </div>
     `;
@@ -8266,34 +8288,40 @@ auth.onAuthStateChanged(async function(user){
     if(charts.ticketsmc) charts.ticketsmc.destroy();
     charts.ticketsmc = new Chart(document.getElementById('chartTicketsMC'), {
       type:'bar',
-      data:{ labels: mesesCortos, datasets: mcAnterior ? [
-        { label:String(state.anio-1), data: mcAnterior, backgroundColor: '#CBD5E1' },
-        { label:String(state.anio), data: mesaControl, backgroundColor: COLOR_MESA }
+      data:{ labels: mesesCortos.map(m=>m.slice(0,3)), datasets: mcAnterior ? [
+        { label:String(state.anio-1), data: mcAnterior, backgroundColor: eMc.gris },
+        { label:String(state.anio), data: mesaControl, backgroundColor: mesaControl.map((v,i)=> (mesEnCursoMc && i===hasta) ? COLOR_MESA+'55' : COLOR_MESA) }
       ] : [
-        { label:'Tickets Mesa de Control', data: mesaControl, backgroundColor: COLOR_MESA }
+        { label:'Tickets', data: mesaControl, backgroundColor: mesaControl.map((v,i)=> (mesEnCursoMc && i===hasta) ? COLOR_MESA+'55' : COLOR_MESA) }
       ]},
-      options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{display: !!mcAnterior}}, scales:{y:{beginAtZero:true}}}
+      options: tsOpciones({ plugins:{ legend:{display: !!mcAnterior, position:'top', align:'end', labels:{color:eMc.sub}} } })
+    });
+    if(charts.ticketsmcEstado) charts.ticketsmcEstado.destroy();
+    charts.ticketsmcEstado = new Chart(document.getElementById('chartTicketsMCEstado'), {
+      type:'doughnut',
+      data:{ labels:['Atendidos','Rechazados o cancelados'], datasets:[{ data:[cerradoAbierto, rechazadoCancelado], backgroundColor:[COLOR_MESA,'#E24B4A'], borderWidth:0 }]},
+      options:{responsive:true, maintainAspectRatio:false, cutout:'68%', plugins:{legend:{display:false}}}
     });
 
     if(charts.ticketsmcDia) charts.ticketsmcDia.destroy();
     if(totalPorDia>0){
       charts.ticketsmcDia = new Chart(document.getElementById('chartTicketsMCDia'), {
         type:'bar',
-        data:{ labels: DIAS_SEMANA, datasets:[
-          { label:'Tickets Mesa de Control', data: porDiaSemana, backgroundColor: COLOR_MESA, borderRadius:4 }
+        data:{ labels: DIAS_SEMANA.map(d=>d.slice(0,3)), datasets:[
+          { label:'Tickets', data: porDiaSemana, backgroundColor: porDiaSemana.map((v,i)=> i===idxDiaPico ? COLOR_MESA : eMc.gris) }
         ]},
-        options:{responsive:true, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}}}
+        options: tsOpciones()
       });
     }
 
     if(charts.ticketsmcHora) charts.ticketsmcHora.destroy();
     if(totalPorHora>0){
       charts.ticketsmcHora = new Chart(document.getElementById('chartTicketsMCHora'), {
+        type:'bar',
         data:{ labels: horaAcotadaMC.labels, datasets:[
-          { type:'bar', label:'Tickets Mesa de Control', data: horaAcotadaMC.valores, backgroundColor: COLOR_MESA, borderRadius:4, order:2 },
-          { type:'line', label:'Tendencia (promedio móvil)', data: promedioMovil(horaAcotadaMC.valores, 3), borderColor:'#F59E0B', backgroundColor:'#F59E0B', tension:0.3, pointRadius:3, borderWidth:2.5, order:1 }
+          { label:'Tickets', data: horaAcotadaMC.valores, backgroundColor: horaAcotadaMC.labels.map(l=> l===idxHoraPico+'h' ? COLOR_MESA : eMc.gris) }
         ]},
-        options:{responsive:true, plugins:{legend:{position:'bottom'}}, scales:{y:{beginAtZero:true}}}
+        options: tsOpciones()
       });
     }
   }
