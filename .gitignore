@@ -1,0 +1,6 @@
+configs/
+architecture/
+docs/
+.backups/
+.venv/
+.DS_Store
